@@ -1,0 +1,16 @@
+{
+  "fixture_only": true,
+  "observation_id": "phone-fixture",
+  "observed_at": "2026-10-09T00:00:00Z",
+  "app": "com.example.fixture.watch-mirroring",
+  "viewport": {"width": 393, "height": 852, "units": "iPhone points"},
+  "truncated": false,
+  "nodes": [
+    {"type": "Button", "label": "Digital Crown", "rect": [315, 280, 35, 40]},
+    {"type": "Button", "label": "Side Button", "rect": [315, 365, 35, 50]},
+    {"type": "Button", "label": "Action Button", "rect": [40, 340, 25, 40]},
+    {"type": "StaticText", "label": "Fixture Watch", "rect": [105, 280, 120, 22]},
+    {"type": "StaticText", "label": "Phone-only close", "rect": [300, 110, 40, 30]}
+  ],
+  "image": {"path": "/tmp/fixture-not-a-real-watch.png", "width": 786, "height": 1704, "mimeType": "image/png", "pixel_to_point": [0.5, 0.5]}
+}

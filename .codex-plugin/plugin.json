@@ -1,0 +1,9 @@
+{
+  "name": "iwatch-use",
+  "version": "0.1.0",
+  "description": "通过配对 iPhone 的 Apple Watch 镜像读取和操作手表。真机联调原型。",
+  "author": {"name": "黄广"},
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}
