@@ -1,7 +1,6 @@
 """Apple Watch Mirroring calibration and guarded, one-shot watch actions."""
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import tempfile
@@ -9,6 +8,7 @@ import time
 import uuid
 
 from errors import WatchError, reject
+from mcp_stdio import number
 from watch_image import crop_watch
 
 BUTTON_LABELS = {
@@ -20,10 +20,6 @@ DISCONNECTED_TEXT = ("apple watch disconnected", "apple watch not connected", "u
                      "connecting to apple watch", "apple watch 已断开", "apple watch已断开",
                      "apple watch 已断开连接", "无法连接到 apple watch", "apple watch 已锁定", "watch locked")
 CONNECTION_STATUS_TEXT = ("not connected", "unable to connect", "未连接", "无法连接", "正在连接", "已锁定")
-
-
-def number(value):
-    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
 
 
 def rectangle(value):

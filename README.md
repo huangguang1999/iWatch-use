@@ -1,86 +1,115 @@
 # iWatch-use
 
-让 AI 通过配对 iPhone 的 **Apple Watch 镜像**读取和操作真实 Apple Watch。
+**中文** · [English](README.en.md)
 
-基于 [iPhone-use](https://github.com/zhongerxin/iPhone-use) 的 Python 执行服务，复用现有 WebDriverAgent、设备配置、会话和操作锁。无需在手表上安装 Runner。当前是供真机联调的 **0.1.0 原型**，尚未完成真实 Apple Watch 验收。
+让 Claude Code、Codex 等 AI 助手直接操作你自己的 Apple Watch。
+
+![iWatch-use 在真实 Apple Watch 上操作计算器和计时器](assets/demo.gif)
+
+用一句话说出要做的事，助手就会在手表上打开 App、读取画面、点击、滑动、输入中文、转动表冠。命令经 Wi-Fi 直接发到手表，不用越狱，也不用 iPhone 上的「Apple Watch 镜像」。也可以操作 watchOS 模拟器，适合开发手表 App 时做自动化测试。
+
+想操作 iPhone，请用 [iPhone-use](https://github.com/zhongerxin/iPhone-use)。本项目受它启发。
+
+## 安装
+
+把下面这段话发给本机的 Claude Code 或 Codex：
 
 ```text
-Codex / MCP client → iWatch-use → iPhone-use / WDA
-                                      ↓
-                            配对 iPhone 的手表镜像
-                                      ↓
-                                 Apple Watch
+请帮我安装和配置 iWatch-use：https://github.com/huangguang1999/iWatch-use
+
+先读 README 和 scripts/install.py，再把仓库克隆到合适的目录，检查完整 Xcode 和 xcodegen，
+运行 python3 scripts/install.py。
+
+如果当前聊天还没有 wua_ 开头的工具，告诉我新开聊天后继续。
+工具可用后按 iwatch-use 技能操作：用 wua_setup 列出手表，用我自己的开发团队配置我的手表，
+启动后等 wua_ready 返回 ready=true，再截一张手表的图给我看。
+
+开发者模式、配对、解锁手表和输入密码由我本人完成，需要时告诉我具体步骤，等我完成再继续。
+没有我的同意，不要改动我的 Apple 开发者账号。
 ```
 
-## 适用范围
+也可以自己动手：
 
-Apple 官方说明：[通过 iPhone 控制 Apple Watch](https://support.apple.com/zh-cn/guide/watch/apd890848603/watchos)、[在 iPhone 上与 Apple Watch 交互](https://support.apple.com/zh-cn/guide/iphone/iph9827f4f4a/ios)。Apple Watch Series 6 及以后机型支持镜像；Apple Watch SE 不支持。实际可用性还取决于配对手机、系统版本和连接状态。
+```sh
+brew install xcodegen
+git clone https://github.com/huangguang1999/iWatch-use.git
+cd iWatch-use
+python3 scripts/install.py
+```
 
-第一版提供镜像入口引导、校准、手表区域截图、区域内控件、点击、四向滑动，以及镜像上的表冠、侧边按钮和可选 Action 按钮。表冠旋转、长按、文字输入、通过 bundle ID 启动手表 App、模拟器和独立直连手表暂未实现。
+安装脚本会登记到本机已有的 Claude Code 和 Codex。其他支持 MCP（AI 助手调用外部工具的通用协议）的软件，把 `python3 <仓库路径>/server/iwatch_use.py` 登记为 stdio 服务即可。
 
-## 准备与安装
+### 准备手表
 
-1. macOS、Python 3.9+、完整 Xcode，以及已在**手表配对手机**上工作的 iPhone-use / WDA。
-2. 手表在手机附近并解锁；在配对手机的“设置 → 辅助功能 / 无障碍 → Apple Watch 镜像”打开镜像，确认手机上显示的是可交互的实时手表画面。
-3. 初始化锁定版本的依赖：
+需要 Mac、完整的 Xcode、Python 3.9 以上，以及一个能给真机签名的 Apple 开发团队。只用模拟器时不需要签名。
 
-   ```sh
-   git submodule update --init --recursive
-   python3 scripts/check.py
-   ```
+1. 让手表和 Mac 连同一个 Wi-Fi。
+2. 在手表上打开「设置 › 隐私与安全性 › 开发者模式」，按提示重启。
+3. 在 Mac 上打开 Xcode 的 Device Hub，点「+」，选 Pair Nearby Device，按手表上的提示配对。这种配对方式需要 watchOS 27。
+4. 使用时戴着手表并解锁。
 
-   生成的 source ZIP 已包含依赖，解压后可跳过 `git submodule`，直接运行检查与安装。
+第一次启动要编译和安装，需要几分钟。手表可能弹出「输入密码」，这是系统在确认是否允许自动化操作，请在约 1 分钟内自己输入。错过了就重新启动一次。
 
-4. 安装本地 Codex 插件、技能和 MCP（明确执行此命令才修改 Codex 注册）：
-
-   ```sh
-   python3 scripts/install.py
-   ```
-
-   脚本从当前源码生成安装包，注册 `iwatch-use-local` 本地 marketplace，安装插件和技能，再注册同一命名空间的 MCP。重连或新开 Codex 聊天后，加载 `iwatch_use` 的 `wua_` 工具。其他 MCP 客户端可使用 [.mcp.json](.mcp.json)，将 `${PLUGIN_ROOT}` 换为实际项目绝对路径。使用指引见 [skills/iwatch-use/SKILL.md](skills/iwatch-use/SKILL.md)。
-
-默认复用 iPhone-use 当前配置的手机。多个手机时，先核对 `wua_doctor` 的设备指纹，并使用 iPhone-use 配置正确的配对手机；不要对任意已连接手机操作。可用 `IPHONE_USE_STATE_DIR` 指定 iPhone-use 的状态目录，`WDA_URL` 指定已有 loopback 服务。
-
-运行状态默认保存在 `~/.local/share/iwatch-use/`，可用 `IWATCH_USE_STATE_DIR` 改为仓库外的目录。校准绑定手机指纹、前台 App、视口和两个镜像按钮的标签、位置。切换设备、旋转手机、镜像关闭、出现原生警告或布局变化时停止动作，重新观察和校准。
-
-## 工具
+## 能做什么
 
 | 工具 | 用途 |
 | --- | --- |
-| `wua_doctor` | 依赖、现有手机配置、校准状态诊断；不启动或安装 WDA |
-| `wua_ready` | 验证手机通道和已校准镜像；`ready=false` 时按具体缺项继续 |
-| `wua_open_mirroring` | 沿实际控件打开镜像入口；入口不可见时返回截图和下一步，不盲滑 |
-| `wua_observe` | 未校准时返回完整手机；校准后返回手表截图和区域内控件 |
-| `wua_calibrate` | 从当前手机截图指定手表显示区域，确认表冠和侧边按钮 |
-| `wua_tap` | 在手表局部点坐标点击一次 |
-| `wua_swipe` | 在手表显示区域内滑动一次 |
-| `wua_press_button` | 点击镜像的表冠、侧边按钮或已校准 Action 按钮 |
+| `wua_setup` | 列出、选择手表，启动或停止手表上的执行程序 |
+| `wua_ready` | 确认手表可以操作，并返回第一张截图 |
+| `wua_observe` | 读取当前截图和屏幕上的控件 |
+| `wua_apps` · `wua_open_app` | 查找和打开手表上的 App |
+| `wua_tap` · `wua_long_press` · `wua_swipe` | 点击、长按、滑动，可以按控件名字或坐标 |
+| `wua_type_text` | 输入文字，支持中文 |
+| `wua_crown` · `wua_press_button` · `wua_back` | 转表冠，按表冠或操作按钮，返回上一页 |
+| `wua_double_tap_gesture` | 触发「互点两下」手势 |
+| `wua_scroll_find` · `wua_wait` | 滚动查找控件，等待控件出现 |
+| `wua_batch` | 把最多 20 步合成一条命令，减少等待 |
 
-`wua_calibrate.screen` 使用 **iPhone 点坐标**，不是截图像素，也不是包含外壳的整个手表框。`screen_confirmed=true` 表示调用者已查看当前截图并确认这是实时手表显示区域。必须能从当前树找到两个不同的镜像按钮；缺失或标签不明确时停止校准，不能凭手机上有“Apple Watch”字样认定镜像已连接。
+每次操作后都会返回最新画面，助手看过结果再决定下一步。有多个同名控件时，它会列出候选，不会随便点一个。
 
-动作必须带同一 MCP 进程最新返回的 `observation_id`，有效期为 120 秒。默认动作后返回下一帧截图；先据此判断结果再继续。截图像素换算为手表局部点坐标：
+## 工作原理
 
 ```text
-x = pixel_x * image.pixel_to_point[0] + image.point_offset[0]
-y = pixel_y * image.pixel_to_point[1] + image.point_offset[1]
+Claude Code / Codex ──MCP──▶ Mac 上的 Python 服务 ──Wi-Fi──▶ 手表上的执行程序（XCUITest）
 ```
 
-每个动作的设备检查、镜像检查和实际执行共用上游同一把操作锁，防止与其他 iPhone-use 进程交错。仍需避免人在操作期间手动切页；软件无法把人工触摸和自动化原子化。动作异常或超时不自动重放，`action_executed` 只表示发送了动作，最终业务结果需要看实际画面。
+执行程序用的是苹果自带的界面测试框架 XCUITest，所以能读到控件的名字和位置，而不只是截图。watchOS 真机不允许 App 监听网络端口（[TN3135](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos)），所以命令和结果以小文件的形式，由 Xcode 自带的 `devicectl` 传送。
 
-镜像只转发画面，手表 App 的内部控件树可能不完整；本项目返回的节点来自 iPhone 的辅助功能树。按钮可见和调用者确认不是独立的手表网络探活，连接错误文本可见时会停止动作；画面冻结等情况仍需通过连续观察判断。镜像按钮缺乏可识别标签的系统版本不在当前实现的验证范围内。
+没有第三方服务器，也不收集使用数据。截图和配置保存在 `~/.local/share/iwatch-use/`。你用的 AI 助手会看到手表截图，请按它的隐私政策判断哪些画面适合让它看。
 
-## 开发验证
+## 限制
+
+- **比手指慢。** 在真机上，一次点击约 2 到 4 秒，转表冠约 8 秒，输入一段文字约 12 秒。已知的连续步骤用 `wua_batch` 合并会更快。Wi-Fi 不好或手腕放下时会慢很多。
+- **手表要解锁。** 摘下手表后会自动锁定，这时只能看，不能打开 App。
+- **表盘上读不到控件**，只能看截图点坐标。
+- **有些 App 需要用 `wua_open_app` 打开**，从 App 列表点开的读不到控件。
+- **支付、打电话、发消息、紧急呼叫这类操作**，技能里写明了要先问你。密码只能由你自己输入。
+
+目前只在 Apple Watch Ultra 2（watchOS 27.2.1、Xcode 27.2）上做过真机验收，34 项检查全部通过，记录见 [VALIDATION.md](VALIDATION.md)。操作按钮还没有试过。执行程序的最低版本是 watchOS 10，其他型号和系统版本还没有测过，欢迎反馈。
+
+仓库里还有一个[镜像模式](docs/mirroring.md)，通过配对的 iPhone 操作手表，手表上不装东西。它是早期原型，没有在真实手表上验收过，默认不安装。
+
+## 常见问题
+
+**在 Device Hub 里看不到手表。** 先确认手表和 Mac 在同一个 Wi-Fi，再在手表上重新打开「开发者模式」页面。
+
+**提示 `signing_failed`。** 默认只用这台 Mac 上已有的证书和描述文件。需要时可以在 `wua_setup` 里加 `allow_provisioning: true`，让 Xcode 在你的开发者账号里登记手表和 App ID。
+
+**不想戴着手表用。** 可以在手表「设置 › 密码」里关闭「手腕检测」。代价是心率、睡眠、摔倒检测等功能会停用，手表也不再自动锁定，用完请重新打开。
+
+**怎么卸载。** 先停止执行程序（`wua_setup` 的 `stop`），再在手表上删除 iWatch-use 和 IWatchUseRunner-Runner 两个 App，最后运行 `claude mcp remove -s user iwatch_use` 或 `codex mcp remove iwatch_use`。
+
+## 参与开发
 
 ```sh
-python3 -m unittest discover -s tests -v
+git submodule update --init   # 镜像模式的测试需要
+python3 -m unittest discover -s tests
 python3 scripts/check.py
-python3 scripts/package.py
-python3 server/iwatch_use.py --call wua_doctor
-python3 server/iwatch_use.py --call wua_ready --arguments '{"recover":false}'
+python3 scripts/e2e_direct.py  # 在已配置的手表或模拟器上跑完整检查
 ```
 
-`--call` 用于一次性诊断；动作依赖同一进程中的观察记录，使用持续连接的 MCP 客户端执行。测试使用明确标注的镜像 fixture，覆盖坐标缩放、设备与布局变化、镜像退出、并发锁、错误及不确定动作。真机步骤与结果记录在 [VALIDATION.md](VALIDATION.md)，不能把 fixture 或手机 READY 当作 Apple Watch 验收。
+改代码前请先读 [AGENTS.md](AGENTS.md)。
 
-## 来源与许可
+## 许可
 
-MIT。上游 iPhone-use 0.3.6 固定在提交 `66385cc35076d18ac8bbbbf3b6794362d0c74ca9`。适配器使用其 `Runtime` 和执行校验；依赖更新必须重新检查这部分契约。上游源码和 MIT 声明保留在子模块中，致谢见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+MIT。使用或参考的开源项目见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本项目与 Apple 无关，Apple Watch 是 Apple Inc. 的商标。

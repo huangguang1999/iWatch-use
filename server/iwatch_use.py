@@ -1,182 +1,236 @@
 #!/usr/bin/env python3
-"""iWatch-use stdio MCP server. Python 3.9+; no additional Python dependencies."""
+"""iWatch-use: an MCP server that drives an Apple Watch through its own XCUITest runner. Python 3.9+, no dependencies."""
 import argparse
 import base64
+import difflib
 import json
-from pathlib import Path
 import sys
+import uuid
 
-from backend import IPhoneBackend
+from direct_device import DirectDevice, list_watches
 from errors import WatchError, reject
-from watch_controller import WatchController, number
+import mcp_stdio as mcp
 
-VERSION = "0.1.0"
-PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+S, O = mcp.string_schema, mcp.object_schema
+POINT = {"type": "number", "minimum": 0, "maximum": 1000}
+OBSERVE = S("Returned after the action. Default both (image plus controls); one combined call is much faster than a separate observe.", ("none", "tree", "screenshot", "both"))
+SELECTOR_FILTERS = ("label", "label_contains", "element_id", "type")
+SELECTOR_FIELDS = {
+    "label": S("Exact visible label from a fresh node."),
+    "label_contains": S("Case-sensitive substring of a node's label."),
+    "element_id": S("Exact id from a fresh node."),
+    "type": S("Node type from tree, such as Button, Text or Cell."),
+    "index": {"type": "integer", "minimum": 0, "maximum": 1000, "description": "0-based match index from ambiguous_target candidates; combine with label, label_contains, element_id or type."},
+}
+SELECTOR = O(SELECTOR_FIELDS)
+SELECTOR["description"] = "Element selector; multiple fields match with AND."
+EXPECT = O(SELECTOR_FIELDS)
+EXPECT["description"] = "Optional selector that must appear within 3 s after the action, or expect_failed is returned."
+REGION = O({
+    "x": POINT,
+    "y": POINT,
+    "width": {"type": "number", "minimum": 1, "maximum": 1000},
+    "height": {"type": "number", "minimum": 1, "maximum": 1000},
+}, ("x", "y", "width", "height"))
+REGION["description"] = "Optional rectangle in watch points confining the swipe path."
+TARGET = {**SELECTOR_FIELDS, "x": POINT, "y": POINT, "expect": EXPECT}
+STEP_OPS = ("tap", "long_press", "swipe", "back", "crown", "press_button", "type_text", "open_app", "wait", "scroll_find")
+STEP_SCHEMAS = {
+    "open_app": O({"bundle_id": S("watchOS app bundle ID, e.g. com.apple.NanoSettings."), "expect": EXPECT}, ("bundle_id",)),
+    "tap": O(TARGET),
+    "long_press": O({**TARGET, "seconds": {"type": "number", "minimum": 0.3, "maximum": 5}}),
+    "swipe": O({"direction": S("Finger movement; up reveals later content.", ("up", "down", "left", "right")), "region": REGION, "expect": EXPECT}, ("direction",)),
+    "scroll_find": O({"selector": SELECTOR, "direction": S("Swipe direction while searching; default up.", ("up", "down", "left", "right")),
+                      "max_swipes": {"type": "integer", "minimum": 0, "maximum": 15, "description": "Maximum swipes, 0-15. Default 8."}}, ("selector",)),
+    "wait": O({"selector": SELECTOR, "timeout_seconds": {"type": "number", "minimum": 0, "maximum": 20, "description": "Maximum seconds to wait, 0-20. Default 5."}}, ("selector",)),
+    "back": O({"expect": EXPECT}),
+    "crown": O({"turns": {"type": "number", "minimum": -10, "maximum": 10, "description": "Crown rotations. Positive moves toward the end of the content; 0.5 is about one screen."}, "expect": EXPECT}, ("turns",)),
+    "press_button": O({"name": S("crown press returns to the face or app list; action exists on Ultra only.", ("crown", "action")), "expect": EXPECT}, ("name",)),
+    "type_text": O({"text": S("Text, any language."), "replace": {"type": "boolean", "description": "Clear existing text first."},
+                    "submit": {"type": "boolean", "description": "Default true: confirm the input sheet."},
+                    "verify": {"type": "boolean", "description": "Default false: verify input sheet text before confirming."}, "expect": EXPECT}, ("text",)),
+}
 
 
-def object_schema(properties, required=()):
-    return {"type": "object", "properties": properties, "required": list(required), "additionalProperties": False}
+def with_observe(schema):
+    return O({**schema["properties"], "observe": OBSERVE}, schema["required"])
 
 
-def string_schema(description="", choices=None):
-    result = {"type": "string", "minLength": 1, "maxLength": 1000, "description": description}
-    if choices:
-        result["enum"] = list(choices)
-    return result
-
-
-MODE = string_schema("Watch observation; screenshot is a cropped image.", ("tree", "screenshot", "both"))
-POST_MODE = string_schema("Default both: return the next screenshot. none invalidates the observation; observe again before another action.", ("none", "tree", "screenshot", "both"))
-SCREEN = object_schema({key: {"type": "number", "minimum": 0 if key in ("x", "y") else 1, "maximum": 10000}
-                        for key in ("x", "y", "width", "height")}, ("x", "y", "width", "height"))
-SCREEN["description"] = "Actual watch display rectangle in iPhone points, excluding watch case and hardware buttons. Read a fresh full-phone screenshot first."
-ACTION_CONTEXT = {"observation_id": string_schema("Latest ID from this running iWatch-use MCP process; expires after 120 seconds."), "observe": POST_MODE}
 SCHEMAS = {
-    "wua_doctor": object_schema({}),
-    "wua_ready": object_schema({"recover": {"type": "boolean", "description": "Default true: allow upstream recovery of its owned WDA runtime. False is for diagnostics or explicit no-restart instructions."}}),
-    "wua_open_mirroring": object_schema({}),
-    "wua_observe": object_schema({"mode": MODE}),
-    "wua_calibrate": object_schema({"screen": SCREEN, "screen_confirmed": {"type": "boolean", "enum": [True], "description": "Caller has inspected the fresh screenshot and confirmed this is the live watch display."},
-                                    "crown_label": string_schema("Optional exact label of the mirror Crown Button from the phone tree."),
-                                    "side_button_label": string_schema("Optional exact label of the mirror side Button from the phone tree."),
-                                    "action_button_label": string_schema("Optional exact label of the Ultra mirror Action Button.")}, ("screen", "screen_confirmed")),
-    "wua_tap": object_schema({**ACTION_CONTEXT, "x": {"type": "number", "minimum": 0, "maximum": 10000},
-                              "y": {"type": "number", "minimum": 0, "maximum": 10000}}, ("observation_id", "x", "y")),
-    "wua_swipe": object_schema({**ACTION_CONTEXT, "direction": string_schema("Finger movement; up usually reveals later rows.", ("up", "down", "left", "right"))}, ("observation_id", "direction")),
-    "wua_press_button": object_schema({**ACTION_CONTEXT, "name": string_schema("Mirror button; never an iPhone hardware button.", ("crown", "side", "action"))}, ("observation_id", "name")),
+    "wua_setup": O({"action": S("devices lists watches; configure selects one; start/stop/status manage the runner.", ("devices", "configure", "start", "stop", "status")),
+                    "udid": S("configure: exact watch UDID."), "team_id": S("configure: Apple team ID, required for a physical watch."),
+                    "bundle_prefix": S("configure: optional reverse-DNS bundle prefix."),
+                    "allow_provisioning": {"type": "boolean", "description": "configure: let Xcode register the watch and App IDs in the Apple developer account. Default false; set only after the user agrees."}}, ("action",)),
+    "wua_ready": O({}),
+    "wua_apps": O({"query": {**S("Optional case-insensitive filter matching app name or bundle_id."), "minLength": 0}}),
+    "wua_observe": O({"mode": S("Default both.", ("tree", "screenshot", "both"))}),
+    "wua_open_app": with_observe(STEP_SCHEMAS["open_app"]),
+    "wua_tap": with_observe(STEP_SCHEMAS["tap"]),
+    "wua_long_press": with_observe(STEP_SCHEMAS["long_press"]),
+    "wua_swipe": with_observe(STEP_SCHEMAS["swipe"]),
+    "wua_scroll_find": with_observe(STEP_SCHEMAS["scroll_find"]),
+    "wua_wait": with_observe(STEP_SCHEMAS["wait"]),
+    "wua_back": with_observe(STEP_SCHEMAS["back"]),
+    "wua_crown": with_observe(STEP_SCHEMAS["crown"]),
+    "wua_press_button": with_observe(STEP_SCHEMAS["press_button"]),
+    "wua_type_text": with_observe(STEP_SCHEMAS["type_text"]),
+    "wua_double_tap_gesture": O({"expect": EXPECT, "observe": OBSERVE}),
+    "wua_batch": O({
+        "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "1-20 ordered steps executed on the watch in a single command round-trip.",
+            "items": O({"op": S("Step operation.", STEP_OPS), "args": {"type": "object", "description": "Arguments matching wua_<op> without observe."}}, ("op",)),
+        },
+        "observe": OBSERVE,
+    }, ("steps",)),
 }
 DESCRIPTIONS = {
-    "wua_doctor": "Diagnose dependencies, current iPhone-use configuration and calibration without installing or starting WDA.",
-    "wua_ready": "Initialize the paired iPhone channel and check calibrated Watch Mirroring. Only ready=true permits watch actions; phone_ready=true alone is insufficient.",
-    "wua_open_mirroring": "Open Settings > Accessibility > Apple Watch Mirroring using actual visible phone controls. Stops with a screenshot if an entry is absent or ambiguous; does not claim the watch is connected.",
-    "wua_observe": "Fresh watch screenshot/controls. Before calibration returns the full paired iPhone. Watch nodes come from iPhone accessibility and may omit watch App internals.",
-    "wua_calibrate": "Bind the inspected live watch display rectangle and two distinct mirror buttons to this phone, foreground and viewport. Missing mirror buttons are a blocker; do not invent them.",
-    "wua_tap": "Tap once in watch-local points. Guard current phone, mirror buttons and layout under the shared iPhone-use lock. No automatic replay.",
-    "wua_swipe": "Swipe once inside the calibrated watch display under the shared device lock. No automatic replay or claim of scroll progress.",
-    "wua_press_button": "Tap the mirrored watch Crown/side/Action button once. Crown rotation and long press are not supported.",
+    "wua_setup": "Select a watch, then build, start, stop or inspect its runner. The first start on a physical watch takes minutes; poll status.",
+    "wua_ready": "Start or reuse the runner and return a first observation. Only ready=true permits watch actions.",
+    "wua_apps": "List installed watch apps or search by name/bundle_id without needing a running runner. Use this first when a bundle ID is unknown.",
+    "wua_observe": "Fresh screenshot and/or visible controls. The watch face exposes no controls: use the screenshot and coordinates there.",
+    "wua_open_app": "Bring an installed watch app to the front.",
+    "wua_tap": "Tap one element by selector (label, label_contains, element_id, type, index) or a point in watch points. Duplicate matches fail with ambiguous_target and candidates.",
+    "wua_long_press": "Touch and hold an element by selector or a point in watch points.",
+    "wua_swipe": "One swipe without inertia, about half a screen, optionally inside region, on a line that avoids tapping a control. Use wua_back to go back.",
+    "wua_scroll_find": "Swipe on the watch until a unique unobstructed element matching selector appears, or report reached_end / max_swipes exhaustion.",
+    "wua_wait": "Poll on the watch until an element matching selector appears within timeout_seconds.",
+    "wua_back": "Press the navigation back button in any language. Refused when the screen has none.",
+    "wua_crown": "Rotate the Digital Crown, e.g. to change a value or zoom. Takes about 6 s inside Apple's API; use wua_swipe for plain scrolling.",
+    "wua_press_button": "Press the Digital Crown or the Ultra Action button. The Action button may start a workout or dive.",
+    "wua_type_text": "Type into the open input sheet and confirm it. Tap the text field first; set verify=true to check sheet text before confirming.",
+    "wua_double_tap_gesture": "Perform the pinch Double Tap hand gesture, which triggers the current screen's primary action. The returned screen can lag; observe once more before judging.",
+    "wua_batch": "Execute 1-20 known steps in one watch round-trip, stopping at the first error or 40 s time budget and observing once at the end.",
 }
 INSTRUCTIONS = (
-    "WUA means Watch Use Agent. Use the paired iPhone's Apple Watch Mirroring (Series 6+, excluding SE). "
-    "Read " + str(Path(__file__).resolve().parents[1] / "skills/iwatch-use/SKILL.md") + ". Verify the intended paired phone, then wua_ready. "
-    "For calibration_required inspect the full-phone screenshot, open mirroring with wua_open_mirroring or iPhone-use, and calibrate the actual display rectangle in iPhone points. "
-    "Require real visible mirror Crown and side Button nodes; do not treat an Apple Watch settings title as a connected watch. "
-    "Use latest observation_id for each watch action. Image pixel-to-point conversion also includes image.point_offset. "
-    "Default action output includes the next screenshot; inspect it to plan the next action and verify the final business result. "
-    "Action transport success, phone READY and fixture tests do not prove a real watch task complete. "
-    "If uncertain, do not replay. On device, foreground or layout changes, observe and recalibrate. "
-    "Authentication and device unlock require the user; pause upstream preview and phone calls until their actual completion response. "
-    "The first release lacks Crown rotation, long press, text input, watch bundle launch and simulator support."
+    "WUA means Watch Use Agent: an XCUITest runner on the watch executes each action. Start with wua_ready; on not_configured use wua_setup devices, then configure. "
+    "When an app's bundle ID is unknown, look it up with wua_apps first. Chain known consecutive steps (such as tapping a field then typing, or opening an app then scrolling) with wua_batch to avoid per-step transfer round-trips. "
+    "Coordinates are watch points: image pixel times image.pixel_to_point. Prefer selectors (label, label_contains, element_id, type) from fresh nodes; when ambiguous_target is returned, choose index from error.candidates instead of guessing. "
+    "After opening an app from the app list or the face, controls are unavailable until wua_open_app names it; use the screenshot meanwhile. "
+    "Each action returns the next screenshot; inspect it before continuing. When uncertain=true, or when wua_batch reports completed > 0, never replay completed steps: observe first. "
+    "The watch must be worn and unlocked. Never enter its passcode; ask the user. Confirm with the user before payments, calls, messages, emergency features, workouts or deletions."
 )
+READONLY = ("wua_observe", "wua_apps", "wua_wait")
 TOOLS = [{"name": name, "description": DESCRIPTIONS[name], "inputSchema": schema,
-          "annotations": {"readOnlyHint": name in ("wua_doctor", "wua_observe"), "idempotentHint": name in ("wua_doctor", "wua_observe"), "openWorldHint": False}}
+          "annotations": {"readOnlyHint": name in READONLY, "idempotentHint": name in (*READONLY, "wua_ready"), "openWorldHint": False}}
          for name, schema in SCHEMAS.items()]
 
 
-def validate(value, schema, path="arguments"):
-    kind = schema["type"]
-    valid = ((kind == "object" and isinstance(value, dict))
-             or (kind == "string" and isinstance(value, str))
-             or (kind == "boolean" and isinstance(value, bool))
-             or (kind == "number" and number(value)))
-    if not valid:
-        reject("invalid_argument", path + " must be " + kind + ".")
-    if "enum" in schema and value not in schema["enum"]:
-        reject("invalid_argument", path + " is not an allowed value.")
-    if kind == "object":
-        if set(value) - set(schema["properties"]):
-            reject("invalid_argument", path + " contains unknown fields.")
-        if set(schema["required"]) - set(value):
-            reject("invalid_argument", path + " is missing required fields.")
-        for key, child in value.items():
-            validate(child, schema["properties"][key], path + "." + key)
-    if kind == "string" and not schema.get("minLength", 0) <= len(value) <= schema.get("maxLength", 10000):
-        reject("invalid_argument", path + " has invalid length.")
-    if kind == "number" and not schema.get("minimum", -float("inf")) <= value <= schema.get("maximum", float("inf")):
-        reject("invalid_argument", path + " is outside the allowed range.")
+def check_selector(selector, path="selector"):
+    if not any(key in selector for key in SELECTOR_FILTERS):
+        reject("invalid_argument", path + " needs label, label_contains, element_id or type.")
 
 
-def image_metadata(data):
-    if not isinstance(data, dict):
-        return None
-    if isinstance(data.get("image"), dict):
-        return data["image"]
-    for key in ("observation", "phone_observation", "error"):
-        found = image_metadata(data.get(key))
-        if found:
-            return found
-    return None
+def prepare_action(op, arguments):
+    command = {key: value for key, value in arguments.items() if key not in ("observe", "mode")}
+    command["op"] = op
+    if op in ("tap", "long_press"):
+        has_xy = "x" in command or "y" in command
+        has_sel = any(key in command for key in SELECTOR_FIELDS)
+        if has_xy and has_sel:
+            reject("invalid_argument", "Give either selector fields or both x and y, not both.")
+        if has_xy:
+            if ("x" in command) != ("y" in command):
+                reject("invalid_argument", "Point target needs both x and y.")
+        else:
+            check_selector(command, "target")
+    if "selector" in command:
+        check_selector(command["selector"], "selector")
+    if "expect" in command:
+        check_selector(command["expect"], "expect")
+    return command
 
 
-def content_result(data):
-    content = [{"type": "text", "text": json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))}]
-    metadata = image_metadata(data)
-    if metadata and Path(metadata.get("path", "")).is_file():
-        content.append({"type": "image", "data": base64.b64encode(Path(metadata["path"]).read_bytes()).decode(), "mimeType": metadata.get("mimeType", "image/png")})
-    return {"content": content, "isError": "error" in data}
+class DirectController:
+    schemas, tools, instructions = SCHEMAS, TOOLS, INSTRUCTIONS
 
+    def __init__(self, device):
+        self.device = device
+        self.installed = set()
 
-def call_tool(controller, name, arguments):
-    try:
-        if not isinstance(name, str) or name not in SCHEMAS:
-            reject("unknown_tool", "Unknown watch tool.")
-        validate(arguments, SCHEMAS[name])
-        return controller.call(name, arguments)
-    except WatchError as error:
-        if error.data.get("category") == "channel_runtime" or error.data["code"] in ("phone_locked", "pua_unreachable", "not_ready"):
-            controller.phone_initialized = False
-            controller.observations.clear()
-        return {"error": error.data}
-    except Exception as error:
-        print("iwatch-use failure: " + type(error).__name__, file=sys.stderr)
-        controller.phone_initialized = False
-        controller.observations.clear()
-        return {"error": {"code": "internal_error", "message": "Local adapter failed; inspect stderr. Observe before choosing another action.", "uncertain": True, "replay_action": False}}
+    def on_error(self, error):
+        pass
 
+    def call(self, name, arguments):
+        if name == "wua_setup":
+            return self.setup(arguments)
+        if name == "wua_ready":
+            status = self.device.start()
+            ready = status["state"] == "ready"
+            return {"ready": ready, **status, **({"observation": self.act({"op": "observe"}, "both")} if ready else {})}
+        if name == "wua_apps":
+            return self.apps(arguments)
+        observe = arguments.get("mode" if name == "wua_observe" else "observe", "both")
+        if name == "wua_batch":
+            prepared = []
+            for index, item in enumerate(arguments["steps"]):
+                step_op = item["op"]
+                step_args = item.get("args", {})
+                mcp.validate(step_args, STEP_SCHEMAS[step_op], "arguments.steps[%d].args" % index)
+                prepared.append(prepare_action(step_op, step_args))
+            return self.act({"op": "batch", "steps": prepared}, observe, timeout=90)
+        command = prepare_action(name[4:], arguments)
+        timeout = 60 if command["op"] == "scroll_find" else 45
+        return self.act(command, observe, timeout=timeout)
 
-def json_document(text):
-    return json.loads(text, parse_constant=lambda value: (_ for _ in ()).throw(ValueError("Non-finite JSON number")))
+    def apps(self, arguments):
+        all_apps = self.device.channel().apps()
+        query = arguments.get("query")
+        if not query:
+            return {"apps": all_apps}
+        needle = query.lower()
+        matched = [item for item in all_apps if needle in item["name"].lower() or needle in item["bundle_id"].lower()]
+        return {"apps": matched} if matched else {"apps": [], "all": all_apps}
 
+    def setup(self, arguments):
+        action = arguments["action"]
+        self.installed = set()
+        if action == "devices":
+            return {"watches": list_watches()}
+        if action == "configure":
+            if "udid" not in arguments:
+                reject("invalid_argument", "configure needs udid.")
+            return self.device.configure(arguments["udid"], arguments.get("team_id"), arguments.get("bundle_prefix"), arguments.get("allow_provisioning", False))
+        return {"start": self.device.start, "stop": self.device.stop, "status": self.device.status}[action]()
 
-def serve(controller, input_stream=sys.stdin, output_stream=sys.stdout):
-    for line in input_stream:
-        request = None
-        try:
-            if len(line) > 1024 * 1024:
-                raise ValueError("Request exceeds 1 MiB")
-            request = json_document(line)
-            if not isinstance(request, dict) or request.get("jsonrpc") != "2.0" or not isinstance(request.get("method"), str):
-                raise TypeError("Invalid request")
-            if "id" not in request:
-                continue
-            identifier = request["id"]
-            if isinstance(identifier, bool) or not isinstance(identifier, (str, int)):
-                raise TypeError("Invalid request ID")
-            parameters = request.get("params", {})
-            if not isinstance(parameters, dict):
-                raise TypeError("Invalid parameters")
-            method = request["method"]
-            if method == "initialize":
-                offered = parameters.get("protocolVersion")
-                result = {"protocolVersion": offered if offered in PROTOCOLS else PROTOCOLS[0],
-                          "capabilities": {"tools": {"listChanged": False}},
-                          "serverInfo": {"name": "iwatch-use", "version": VERSION}, "instructions": INSTRUCTIONS}
-            elif method == "ping":
-                result = {}
-            elif method == "tools/list":
-                result = {"tools": TOOLS}
-            elif method == "tools/call":
-                result = content_result(call_tool(controller, parameters.get("name"), parameters.get("arguments", {})))
-            elif method == "resources/list":
-                result = {"resources": []}
-            else:
-                response = {"jsonrpc": "2.0", "id": identifier, "error": {"code": -32601, "message": "Method not found"}}
-                print(json.dumps(response), file=output_stream, flush=True)
-                continue
-            response = {"jsonrpc": "2.0", "id": identifier, "result": result}
-        except (ValueError, TypeError):
-            identifier = request.get("id") if isinstance(request, dict) and isinstance(request.get("id"), (str, int)) and not isinstance(request.get("id"), bool) else None
-            response = {"jsonrpc": "2.0", "id": identifier, "error": {"code": -32700 if request is None else -32600, "message": "Parse error" if request is None else "Invalid request"}}
-        print(json.dumps(response, ensure_ascii=False, allow_nan=False), file=output_stream, flush=True)
+    def check_installed(self, command):
+        """Activating an app that is not installed hangs the runner for good, so it must never be delivered."""
+        wanted = {step["bundle_id"] for step in command.get("steps", [command]) if step["op"] == "open_app"}
+        if wanted - self.installed:
+            self.installed = {item["bundle_id"] for item in self.device.channel().apps()}
+        for missing in sorted(wanted - self.installed):
+            reject("app_not_installed", missing + " is not installed on this watch. Find the right bundle_id with wua_apps.",
+                   similar=difflib.get_close_matches(missing, sorted(self.installed)))
+
+    def act(self, command, observe, timeout=45):
+        with self.device.lock():
+            self.check_installed(command)
+            result = self.device.send({**command, "observe": observe, "settle": 0 if command["op"] in ("observe", "scroll_find", "batch") else 0.4}, timeout=timeout)
+        png = result.pop("png", None)
+        if png:
+            result["image"] = self.save(base64.b64decode(png))
+        error = result.pop("error", None)
+        if error:
+            if command["op"] == "batch":
+                return {**result, "error": {**error, "uncertain": False}}
+            # A runner error is certain knowledge; keep the resulting screen so the next step can be planned.
+            return {"error": {**error, "uncertain": False, "observation": result}}
+        return result
+
+    def save(self, data):
+        directory = self.device.images
+        directory.mkdir(mode=0o700, exist_ok=True)
+        path = directory / (uuid.uuid4().hex + ".png")
+        path.write_bytes(data)
+        path.chmod(0o600)
+        for old in sorted(directory.glob("*.png"), key=lambda item: item.stat().st_mtime)[:-100]:
+            old.unlink()
+        width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        screen = self.device._read("session.json")["screen"]
+        return {"path": str(path), "mimeType": "image/png", "width": width, "height": height,
+                "pixel_to_point": [round(screen["width"] / width, 4), round(screen["height"] / height, 4)]}
 
 
 def main():
@@ -184,25 +238,17 @@ def main():
     parser.add_argument("--call", choices=list(SCHEMAS))
     parser.add_argument("--arguments", default="{}")
     parser.add_argument("--state-dir")
-    parser.add_argument("--phone-state-dir")
-    parser.add_argument("--iphone-use-root")
-    parser.add_argument("--url")
     arguments = parser.parse_args()
-    backend = IPhoneBackend(arguments.iphone_use_root, arguments.phone_state_dir, arguments.url)
-    try:
-        controller = WatchController(backend, arguments.state_dir)
-        if arguments.call:
-            result = call_tool(controller, arguments.call, json_document(arguments.arguments))
-            print(json.dumps(result, ensure_ascii=False, allow_nan=False))
-            return 1 if "error" in result or result.get("ready") is False else 0
-        serve(controller)
-        return 0
-    except (WatchError, ValueError) as error:
-        result = {"error": error.data if isinstance(error, WatchError) else {"code": "invalid_argument", "message": str(error), "uncertain": False}}
-        print(json.dumps(result, ensure_ascii=False), file=sys.stdout if arguments.call else sys.stderr)
-        return 1
-    finally:
-        backend.close()
+    controller = DirectController(DirectDevice(arguments.state_dir))
+    if arguments.call:
+        try:
+            result = mcp.call_tool(controller, arguments.call, mcp.json_document(arguments.arguments))
+        except ValueError as error:
+            result = {"error": {"code": "invalid_argument", "message": str(error), "uncertain": False}}
+        print(json.dumps(result, ensure_ascii=False))
+        return 1 if "error" in result or result.get("ready") is False else 0
+    mcp.serve(controller)
+    return 0
 
 
 if __name__ == "__main__":

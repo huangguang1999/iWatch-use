@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real stdio MCP smoke. --phone adds read-only current-phone diagnosis and READY.
+"""Real stdio MCP smoke of the mirroring server. --phone adds read-only current-phone diagnosis and READY.
 
 No tap, swipe, navigation, service start or recovery is requested.
 """
@@ -17,7 +17,7 @@ def main():
     arguments = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="iwatch-smoke-") as temporary:
-        process = subprocess.Popen([sys.executable, str(root / "server/iwatch_use.py"), "--state-dir", temporary],
+        process = subprocess.Popen([sys.executable, str(root / "server/iwatch_mirroring.py"), "--state-dir", temporary],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         identifier = 0
 

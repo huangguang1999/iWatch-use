@@ -1,6 +1,6 @@
 {
   "name": "iwatch-use-local",
-  "interface": {"displayName": "iWatch Use Local"},
+  "interface": {"displayName": "iWatch Use"},
   "plugins": [
     {
       "name": "iwatch-use",

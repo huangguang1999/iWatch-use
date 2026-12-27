@@ -1,0 +1,35 @@
+# Generated into the iWatch-use state directory by server/direct_device.py; never edit the generated project.
+name: IWatchUse
+options: {deploymentTarget: {watchOS: "10.0"}, createIntermediateGroups: true}
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "0.2.0"
+    CODE_SIGN_STYLE: Automatic
+    IWU_BUNDLE_PREFIX: local.iwatch-use
+targets:
+  IWatchUseHost:
+    type: application
+    platform: watchOS
+    sources: [Host]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(IWU_BUNDLE_PREFIX)
+        INFOPLIST_KEY_CFBundleDisplayName: iWatch-use
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKWatchOnly: YES
+  IWatchUseRunner:
+    type: bundle.ui-testing
+    platform: watchOS
+    sources: [Runner]
+    dependencies: [{target: IWatchUseHost}]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(IWU_BUNDLE_PREFIX).runner
+        TEST_TARGET_NAME: IWatchUseHost
+schemes:
+  IWatchUseRunner:
+    build: {targets: {IWatchUseHost: all, IWatchUseRunner: [test]}}
+    test: {targets: [IWatchUseRunner]}

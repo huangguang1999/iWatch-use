@@ -1,50 +1,85 @@
 #!/usr/bin/env python3
-"""Install the local Codex plugin and MCP, without installing phone software."""
+"""Register iWatch-use with Claude Code and/or Codex. This never touches the watch."""
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 
+ROOT = Path(__file__).resolve().parents[1]
+NAME = "iwatch_use"
+PLUGIN = "iwatch-use@iwatch-use-local"
+PLUGIN_FILES = ("server/iwatch_use.py", "server/mcp_stdio.py", "server/direct_device.py", "server/errors.py", "runner", "skills",
+                "assets/icon.svg", ".codex-plugin", "README.md", "README.en.md", "LICENSE", "THIRD_PARTY_NOTICES.md")
+
+
+def stage(destination):
+    """Copy only what the Codex plugin needs; its .mcp.json is generated so the repository root has no broken one."""
+    shutil.rmtree(destination, ignore_errors=True)
+    for name in PLUGIN_FILES:
+        source, target = ROOT / name, destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
+        else:
+            shutil.copy2(source, target)
+    server = {"type": "stdio", "command": "python3", "args": ["${PLUGIN_ROOT}/server/iwatch_use.py"], "cwd": "${PLUGIN_ROOT}"}
+    (destination / ".mcp.json").write_text(json.dumps({"mcpServers": {NAME: server}}, indent=2) + "\n")
+    return destination
+
+
+def run(*command):
+    # From the home directory, so a project-level MCP configuration cannot shadow the user's own.
+    return subprocess.run(command, cwd=str(Path.home()), stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+
+
+def must(*command):
+    result = run(*command)
+    if result.returncode:
+        raise SystemExit("Failed: %s\n%s" % (" ".join(command), (result.stderr or result.stdout).strip()))
+    return result.stdout
+
+
+def register(cli, server, *scope):
+    existing = run(cli, "mcp", "get", NAME)
+    if existing.returncode == 0:
+        if "server/iwatch_use.py" not in existing.stdout:
+            raise SystemExit("%s already has an unrelated MCP server named %s; it was left unchanged." % (Path(cli).name, NAME))
+        must(cli, "mcp", "remove", *scope, NAME)
+    must(cli, "mcp", "add", *scope, NAME, "--", sys.executable, str(server))
+
+
+def install_claude(cli):
+    register(cli, ROOT / "server/iwatch_use.py", "--scope", "user")
+    skill = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / "skills/iwatch-use"
+    if skill.exists() and "name: iwatch-use" not in (skill / "SKILL.md").read_text():
+        raise SystemExit("%s holds something else; it was left unchanged." % skill)
+    shutil.rmtree(skill, ignore_errors=True)
+    shutil.copytree(ROOT / "skills/iwatch-use", skill)
+
+
+def install_codex(cli):
+    stage(ROOT / "dist/iwatch-use")
+    must(cli, "plugin", "marketplace", "add", str(ROOT), "--json")
+    installed = json.loads(must(cli, "plugin", "add", PLUGIN, "--json"))
+    register(cli, Path(installed["installedPath"]).resolve(strict=True) / "server/iwatch_use.py")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--client", choices=("claude", "codex"), help="default: every client found on this Mac")
     arguments = parser.parse_args()
-    root = Path(__file__).resolve().parents[1]
-    if not (root / "vendor/iphone-use/server/iphone_use.py").is_file():
-        raise SystemExit("Run git submodule update --init --recursive first.")
-    codex = shutil.which("codex") or "codex"
-    plan = [[sys.executable, str(root / "scripts/package.py"), "--stage-only"],
-            [codex, "plugin", "marketplace", "add", str(root), "--json"],
-            [codex, "plugin", "add", "iwatch-use@iwatch-use-local", "--json"]]
-    registration = [codex, "mcp", "add", "iwatch_use", "--", sys.executable, "<installedPath>/server/iwatch_use.py"]
-    if arguments.dry_run:
-        print(json.dumps({"commands": plan, "registration_template": registration,
-                          "changes": "installs iwatch-use skills/plugin and registers iwatch_use; no device install"}, ensure_ascii=False))
-        return
-    if not shutil.which("codex"):
-        raise SystemExit("Codex CLI is missing; use .mcp.json in another MCP client.")
-    existing = subprocess.run(["codex", "mcp", "get", "iwatch_use", "--json"], capture_output=True, text=True, check=False)
-    if existing.returncode == 0:
-        transport = json.loads(existing.stdout).get("transport", {})
-        registered = transport.get("args", [])
-        parts = Path(registered[0]).parts if len(registered) == 1 and isinstance(registered[0], str) else ()
-        owned_cache = any(parts[index:index + 3] == ("cache", "iwatch-use-local", "iwatch-use") for index in range(len(parts) - 2))
-        if registered != [str(root / "server/iwatch_use.py")] and not (owned_cache and parts[-2:] == ("server", "iwatch_use.py")):
-            raise SystemExit("An unrelated iwatch_use registration exists; preserved it. Choose another name manually.")
-    subprocess.run(plan[0], check=True)
-    subprocess.run(plan[1], check=True)
-    installed = subprocess.run(plan[2], capture_output=True, text=True, check=True)
-    result = json.loads(installed.stdout)
-    if result.get("pluginId") != "iwatch-use@iwatch-use-local":
-        raise SystemExit("Unexpected plugin installation result; MCP registration was not changed.")
-    server = Path(result["installedPath"]).resolve(strict=True) / "server/iwatch_use.py"
-    if not server.is_file():
-        raise SystemExit("Installed MCP entrypoint is missing.")
-    subprocess.run([*registration[:-1], str(server)], check=True)
-    print("Installed iwatch-use. Reconnect/new chat to load wua_ tools and the iwatch-use skill.")
+    clients = {"claude": install_claude, "codex": install_codex}
+    found = {name: shutil.which(name) for name in clients if arguments.client in (None, name) and shutil.which(name)}
+    if not found:
+        server = {NAME: {"command": sys.executable, "args": [str(ROOT / "server/iwatch_use.py")]}}
+        raise SystemExit("No Claude Code or Codex CLI found. Add this to your MCP client:\n" + json.dumps({"mcpServers": server}, indent=2))
+    for name, cli in found.items():
+        clients[name](cli)
+        print("Installed for " + name + ".")
+    print("Open a new chat, then ask it to set up your Apple Watch with iWatch-use.")
 
 
 if __name__ == "__main__":

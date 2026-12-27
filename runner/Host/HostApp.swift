@@ -1,0 +1,48 @@
+import SwiftUI
+
+/// Placeholder host required by XCUITest. Its controls double as the end-to-end fixture.
+@main
+struct HostApp: App {
+    @State private var count = 0
+    @State private var held = 0
+    @State private var text = ""
+    @State private var twinA = 0
+    @State private var twinB = 0
+    @State private var slowRuns = 0
+    @State private var slowReady = false
+
+    var body: some Scene {
+        WindowGroup {
+            NavigationStack {
+                List {
+                    Button("Count \(count)") { count += 1 }
+                        // Kept on purpose: this combination swallows XCUIElement.tap().
+                        .onLongPressGesture {}
+                        .accessibilityIdentifier("fixture.count")
+                    TextField("Input", text: $text).accessibilityIdentifier("fixture.input")
+                    Text("echo:" + text).accessibilityIdentifier("fixture.echo")
+                    Text("Held \(held)")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onLongPressGesture { held += 1 }
+                        .accessibilityIdentifier("fixture.held")
+                    ForEach(0..<12, id: \.self) { Text("Row \($0)") }
+                    Text(slowReady ? "Slow Ready \(slowRuns)" : "Idle")
+                        .accessibilityIdentifier(slowReady ? "fixture.slow.done" : "fixture.slow.idle")
+                    Button("Trigger Slow") {
+                        slowReady = false
+                        slowRuns += 1
+                        let run = slowRuns
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            if slowRuns == run { slowReady = true }
+                        }
+                    }.accessibilityIdentifier("fixture.slow")
+                    Button("Twin") { twinA += 1 }.accessibilityIdentifier("fixture.twin.0")
+                    Button("Twin") { twinB += 1 }.accessibilityIdentifier("fixture.twin.1")
+                    Text("Twins \(twinA):\(twinB)").accessibilityIdentifier("fixture.twins")
+                }
+                .navigationTitle("iWatch-use")
+            }
+        }
+    }
+}

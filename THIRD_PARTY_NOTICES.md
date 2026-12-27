@@ -31,3 +31,9 @@ SOFTWARE.
 
 WebDriverAgent and appium-ios-device are managed by iPhone-use. Their notices
 and installation requirements are in its THIRD_PARTY_NOTICES.md and README.
+
+## agent-device
+
+The idle-wait skip in `runner/Runner/Commands.swift` (`fast`) follows the approach of
+callstack/agent-device (https://github.com/callstack/agent-device), MIT License,
+Copyright (c) 2026 Callstack. The MIT permission notice above applies equally.

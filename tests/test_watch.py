@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
 from backend import IPhoneBackend
 from errors import WatchError
-from iwatch_use import call_tool, content_result, serve
-from watch_controller import WatchController
+from iwatch_mirroring import MirroringController as WatchController
+from mcp_stdio import call_tool, content_result, serve
 from watch_image import crop_watch
 
 SCREEN = {"x": 80, "y": 240, "width": 220, "height": 270}
