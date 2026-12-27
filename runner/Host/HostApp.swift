@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 /// Placeholder host required by XCUITest. Its controls double as the end-to-end fixture.
 @main
@@ -10,6 +11,8 @@ struct HostApp: App {
     @State private var twinB = 0
     @State private var slowRuns = 0
     @State private var slowReady = false
+    @State private var asking = false
+    @State private var answer = "none"
 
     var body: some Scene {
         WindowGroup {
@@ -27,6 +30,13 @@ struct HostApp: App {
                         .onLongPressGesture { held += 1 }
                         .accessibilityIdentifier("fixture.held")
                     ForEach(0..<12, id: \.self) { Text("Row \($0)") }
+                    Button("Ask") { asking = true }.accessibilityIdentifier("fixture.ask")
+                    Button("Ask System") {
+                        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
+                            DispatchQueue.main.async { answer = granted ? "allowed" : "denied" }
+                        }
+                    }.accessibilityIdentifier("fixture.ask.system")
+                    Text("Answer \(answer)").accessibilityIdentifier("fixture.answer")
                     Text(slowReady ? "Slow Ready \(slowRuns)" : "Idle")
                         .accessibilityIdentifier(slowReady ? "fixture.slow.done" : "fixture.slow.idle")
                     Button("Trigger Slow") {
@@ -40,6 +50,10 @@ struct HostApp: App {
                     Button("Twin") { twinA += 1 }.accessibilityIdentifier("fixture.twin.0")
                     Button("Twin") { twinB += 1 }.accessibilityIdentifier("fixture.twin.1")
                     Text("Twins \(twinA):\(twinB)").accessibilityIdentifier("fixture.twins")
+                }
+                .alert("Fixture Alert", isPresented: $asking) {
+                    Button("Keep", role: .cancel) { answer = "keep" }
+                    Button("Change") { answer = "change" }
                 }
                 .navigationTitle("iWatch-use")
             }

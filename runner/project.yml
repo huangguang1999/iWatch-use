@@ -1,4 +1,4 @@
-# Generated into the iWatch-use state directory by server/direct_device.py; never edit the generated project.
+# Source of IWatchUse.xcodeproj. After changing this file or adding a Swift file, run `xcodegen generate` here and commit both.
 name: IWatchUse
 options: {deploymentTarget: {watchOS: "10.0"}, createIntermediateGroups: true}
 settings:
@@ -6,7 +6,7 @@ settings:
     SWIFT_VERSION: "5.0"
     GENERATE_INFOPLIST_FILE: YES
     CURRENT_PROJECT_VERSION: 1
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "0.3.0"
     CODE_SIGN_STYLE: Automatic
     IWU_BUNDLE_PREFIX: local.iwatch-use
 targets:

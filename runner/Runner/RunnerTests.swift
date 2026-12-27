@@ -20,11 +20,14 @@ final class RunnerTests: XCTestCase {
         let size = XCUIApplication(bundleIdentifier: Commands.watchFace).frame.size
         try mailbox.write(["session": environment["IWU_SESSION"] ?? "", "screen": ["width": size.width, "height": size.height]], to: "ready.json")
 
+        var lastCommand = Date()
         while Date() < deadline {
             guard let (id, command) = mailbox.next() else {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.03))
+                // Look often while in use, rarely when idle, to spare the battery.
+                RunLoop.current.run(until: Date().addingTimeInterval(Date().timeIntervalSince(lastCommand) < 60 ? 0.03 : 0.3))
                 continue
             }
+            defer { lastCommand = Date() }
             let op = command["op"] as? String ?? ""
             let started = Date()
             var result: [String: Any] = ["id": id, "op": op]
@@ -52,6 +55,7 @@ final class RunnerTests: XCTestCase {
                 if mode != "none", let settle = (command["settle"] as? NSNumber)?.doubleValue, settle > 0 {
                     RunLoop.current.run(until: Date().addingTimeInterval(settle))
                 }
+                if commands.waitOutBanner() { result["waited_for_notification"] = true }
                 if mode == "tree" || mode == "both" {
                     let limit = (command["limit"] as? NSNumber)?.intValue ?? 80
                     do { result.merge(try commands.tree(limit: limit)) { $1 } } catch { result["tree_error"] = "\(error)" }
@@ -60,7 +64,9 @@ final class RunnerTests: XCTestCase {
                     let shot = XCUIScreen.main.screenshot()
                     result["png"] = shot.pngRepresentation.base64EncodedString()
                 }
-                result["foreground"] = commands.foreground
+                commands.reported = commands.foreground
+                result["foreground"] = commands.reported
+                if commands.systemPrompt { result["system_prompt"] = true }
             }
             capturing = false
             result["total_ms"] = Int(Date().timeIntervalSince(started) * 1000)

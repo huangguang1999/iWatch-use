@@ -1,18 +1,24 @@
 import base64
 import json
+import os
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+import warnings
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "server"), str(ROOT / "scripts")]
 import direct_device
+import install
 import iwatch_use
 import mcp_stdio
-from direct_device import DeviceChannel, DirectDevice, SimulatorChannel, diagnose, job, list_watches
+from direct_device import DeviceChannel, DirectDevice, SimulatorChannel, diagnose, job, list_teams, list_watches
 from errors import WatchError
 
 PNG = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 410, 502)
@@ -102,9 +108,11 @@ class DirectTests(unittest.TestCase):
         self.device = DirectDevice(directory.name, self.watch)
         self.device._write("config.json", {"udid": "U", "name": "Test", "model": "Ultra 2", "simulator": True, "team_id": None, "bundle_prefix": "local.test"})
         self.device._write("session.json", {"id": "S", "pid": 1, "phase": "testing", "ready": True, "screen": SCREEN, "started": 0})
-        patcher = mock.patch.object(direct_device, "alive", return_value=True)
-        self.alive = patcher.start()
-        self.addCleanup(patcher.stop)
+        self.alive = mock.Mock(return_value=True)
+        for name in ("alive", "owns"):
+            patcher = mock.patch.object(direct_device, name, side_effect=lambda pid, *state: self.alive())
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.controller = iwatch_use.DirectController(self.device)
 
     def call(self, name, /, **arguments):
@@ -209,7 +217,7 @@ class DirectTests(unittest.TestCase):
             ])
         self.assertNotIn("error", result)
         self.assertEqual(len(self.watch.commands), 1)
-        self.assertEqual(sent.call_args.kwargs["timeout"], 90)
+        self.assertLess(sent.call_args.kwargs["timeout"], 60)  # Many MCP clients give up then.
         self.assertEqual([step["op"] for step in self.watch.commands[0]["steps"]], ["open_app", "tap", "type_text", "back"])
         self.assertEqual(self.watch.commands[0]["settle"], 0)
 
@@ -249,7 +257,7 @@ class DirectTests(unittest.TestCase):
             self.device.send({"op": "tap"}, timeout=0.05)
         self.assertEqual((caught.exception.data["code"], caught.exception.data["uncertain"]), ("watch_locked", True))
         self.device._write("session.json", {})
-        with self.assertRaises(direct_device.WatchError) as caught:
+        with mock.patch.object(direct_device, "run", return_value=(0, "Xcode 27", "")), self.assertRaises(direct_device.WatchError) as caught:
             self.device.start()
         self.assertEqual(caught.exception.data["code"], "watch_locked")
 
@@ -371,10 +379,20 @@ class DirectTests(unittest.TestCase):
             {"hardwareProperties": {"platform": "iOS", "udid": "P", "reality": "physical"}}]}}
         with mock.patch.object(direct_device, "run", return_value=(0, json.dumps(devices), "")):
             self.assertEqual([item["udid"] for item in list_watches(direct_device.run)], ["W"])
-        watch = [{"udid": "W", "name": "W", "model": "Ultra 2", "simulator": False}]
-        with mock.patch.object(direct_device, "list_watches", return_value=watch):
-            self.assertEqual(self.call("wua_setup", action="configure", udid="W")["error"]["code"], "team_required")
+        watch = [{"udid": "W", "name": "W", "model": "Ultra 2", "simulator": False, "paired": False}]
+        teams = [{"team_id": "ABCDE12345", "name": "One"}, {"team_id": "FGHIJ67890", "name": "Two"}]
+        with mock.patch.object(direct_device, "list_watches", return_value=watch), mock.patch.object(direct_device, "list_teams") as found, \
+                mock.patch.object(self.device, "status", return_value={"state": "stopped"}):
             self.assertEqual(self.call("wua_setup", action="configure", udid="P", team_id="ABCDE12345")["error"]["code"], "watch_not_found")
+            self.assertEqual(self.call("wua_setup", action="configure", udid="W", team_id="ABCDE12345")["error"]["code"], "watch_not_paired")
+            watch[0]["paired"] = True
+            for available in ([], teams):
+                found.return_value = available
+                error = self.call("wua_setup", action="configure", udid="W")["error"]
+                self.assertEqual((error["code"], error["teams"]), ("team_required", available))
+            found.return_value = teams[:1]
+            self.assertNotIn("error", self.call("wua_setup", action="configure", udid="W", team_id=None))
+        self.assertEqual((self.device.config["team_id"], self.device.config["bundle_prefix"]), ("ABCDE12345", "com.abcde12345.iwatch-use"))
 
     def test_device_channel_uses_the_runner_container(self):
         calls = []
@@ -387,17 +405,173 @@ class DirectTests(unittest.TestCase):
         self.assertEqual(diagnose("error: Developer Mode disabled")["code"], "developer_mode_off")
         self.assertEqual(diagnose("Unlock Apple Watch to Continue")["code"], "watch_locked")
         self.assertEqual(diagnose("xcodebuild: error: Timed out waiting for all destinations matching")["code"], "watch_unreachable")
+        self.assertEqual(diagnose("Unable to find a destination\nwatchOS 27.2 is not installed")["code"], "watchos_support_missing")
+        self.assertEqual(diagnose("Unlock Apple Watch to Continue\nerror: No profiles for 'a.b' were found")["code"], "signing_failed")
         self.assertIsNone(diagnose("** BUILD SUCCEEDED **"))
 
     def test_account_changes_are_opt_in(self):
         for allowed in (False, True):
             with tempfile.TemporaryDirectory() as directory, mock.patch("direct_device.subprocess.run") as built, mock.patch("direct_device.os.execvp") as tested, \
-                    mock.patch("direct_device.shutil.which", return_value="xcodegen"), mock.patch("direct_device.source_hash", return_value="h"), mock.patch.dict("os.environ"):
+                    mock.patch("direct_device.run", return_value=(0, "Xcode 27", "")), mock.patch.dict("os.environ"):
+                built.return_value.returncode = 0
                 DirectDevice(directory)._write("config.json", {"udid": "P", "simulator": False, "team_id": "ABCDE12345", "bundle_prefix": "a.b", "allow_provisioning": allowed})
                 job(directory, "s")
             build, = [call.args[0] for call in built.call_args_list if "build-for-testing" in call.args[0]]
             self.assertEqual("-allowProvisioningUpdates" in build, allowed)
             self.assertEqual("-allowProvisioningUpdates" in tested.call_args.args[1], allowed)
+            self.assertIn("IWU_SESSION=s", tested.call_args.args[1])
+
+    def test_background_services_are_hidden_and_refused(self):
+        self.watch.installed += [{"name": "Shortcuts", "bundle_id": "com.apple.ShortcutsActions"}, {"name": "Runner", "bundle_id": "local.test.runner.xctrunner"}]
+        self.assertEqual(len(self.call("wua_apps")["apps"]), 4)
+        for service in ("com.apple.ShortcutsActions", "local.test.runner.xctrunner"):
+            self.assertEqual(self.call("wua_open_app", bundle_id=service)["error"]["code"], "app_has_no_interface")
+        self.assertEqual(self.watch.commands, [])
+
+    def test_null_means_left_out_and_mistakes_are_named(self):
+        self.assertNotIn("error", self.call("wua_tap", label="a", x=None, expect=None, observe=None))
+        self.assertEqual({key for key, value in self.watch.commands[-1].items() if value is None}, set())
+        for arguments, expected in (({"lable": "a"}, "lable"), ({"label": "a", "observe": "all"}, "screenshot"), ({"x": 5000, "y": 1}, "1000")):
+            self.assertIn(expected, self.call("wua_tap", **arguments)["error"]["message"])
+        self.assertIn("direction", self.call("wua_swipe")["error"]["message"])
+
+    def test_a_watch_chosen_by_another_process_is_used(self):
+        device = DirectDevice(self.device.state.parent)
+        self.assertEqual(device.channel().udid, "U")
+        self.assertIs(device.channel(), device.channel())
+        device._write("config.json", {**device.config, "udid": "OTHER"})
+        self.assertEqual(device.channel().udid, "OTHER")
+
+    def test_a_slow_link_cannot_outlast_the_client(self):
+        self.watch.reply = None
+        started = time.monotonic()
+        with mock.patch.object(iwatch_use, "CALL_LIMIT", 4.5):
+            self.assertEqual(self.call("wua_tap", label="a")["error"]["code"], "watch_timeout")
+        self.assertLess(time.monotonic() - started, 4.5)
+        with mock.patch.object(direct_device, "run") as ran:
+            self.device.run(["xcrun"], 25)
+        self.assertLess(ran.call_args.args[1], 5)
+
+    def test_the_app_list_is_looked_up_again_after_a_while(self):
+        self.assertNotIn("error", self.call("wua_open_app", bundle_id="com.example"))
+        self.watch.installed = self.watch.installed[:1]
+        with mock.patch.object(iwatch_use, "APPS_AGE", 1e-6):
+            self.assertEqual(self.call("wua_open_app", bundle_id="com.example")["error"]["code"], "app_not_installed")
+
+    def test_teams_come_from_valid_certificates(self):
+        pem = "-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n"
+        answers = iter([(0, pem % "a" + pem % "b" + pem % "c", ""),
+                        (0, "subject=\n    CN=Apple Development: A\n    OU=ABCDE12345\n    O=Example\n", ""),
+                        (0, "subject=\n    OU=ABCDE12345\n    O=Example\n", ""),
+                        (1, "subject=\n    OU=EXPIRED123\n    O=Old\n", "")])
+        self.assertEqual(list_teams(lambda command, timeout: next(answers)), [{"team_id": "ABCDE12345", "name": "Example"}])
+
+
+class ProcessTests(unittest.TestCase):
+    """Real child processes stand in for the build and the runner."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.fake = Path(directory.name) / "fake"
+        self.device = DirectDevice(Path(directory.name) / "state", FakeWatch({}))
+        self.device._write("config.json", {"udid": "U", "simulator": True, "team_id": None, "bundle_prefix": "local.test"})
+        real = direct_device.run
+        for target, name, value in ((direct_device.sys, "executable", str(self.fake)),
+                                    (direct_device, "run", lambda command, timeout=30: (0, "Xcode 27", "") if command[0] == "xcodebuild" else real(command, timeout))):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(self.device.stop)
+        warnings.simplefilter("ignore", ResourceWarning)  # The runner is meant to outlive the object that started it.
+
+    def start(self, script, wait=20):
+        self.fake.write_text("#!/bin/sh\n" + script)
+        self.fake.chmod(0o700)
+        return self.device.start(wait)
+
+    def become_ready(self):
+        self.device._write("session.json", {**self.device._read("session.json"), "phase": "testing", "ready": True, "screen": SCREEN})
+
+    def test_failed_build_is_reported_at_once_with_its_reason(self):
+        for output, code in (("error: No profiles for 'a.b' were found", "signing_failed"), ("error: something new", "start_failed")):
+            started = time.monotonic()
+            status = self.start('echo "%s"; exit 65' % output)
+            self.assertLess(time.monotonic() - started, 10)
+            self.assertEqual((status["state"], status["problem"]["code"], status["problem"]["detail"]), ("failed", code, output))
+
+    def test_missing_xcode_is_named_before_anything_starts(self):
+        error = "xcode-select: error: tool 'xcodebuild' requires Xcode, but active developer directory '/Library/Developer/CommandLineTools' is a command line tools instance"
+        with mock.patch.object(direct_device, "run", return_value=(1, "", error)), self.assertRaises(WatchError) as caught:
+            self.device.start()
+        self.assertEqual(caught.exception.data["code"], "xcode_missing")
+        self.assertEqual(self.device._read("session.json"), {})
+
+    def test_stop_ends_a_build_and_a_deaf_runner(self):
+        self.assertEqual(self.start("sleep 60", wait=0.1)["state"], "building")
+        pid = self.device._read("session.json")["pid"]
+        self.assertEqual(self.device.stop()["state"], "stopped")
+        self.assertFalse(direct_device.alive(pid))
+        self.start("trap '' TERM; while true; do sleep 0.1; done", wait=0.3)
+        pid = self.device._read("session.json")["pid"]
+        self.assertEqual(self.device.stop()["state"], "stopped")
+        self.assertFalse(direct_device.alive(pid))
+
+    def test_a_reused_pid_is_neither_trusted_nor_killed(self):
+        stranger = subprocess.Popen(["/bin/sh", "-c", "sleep 30; :", str(self.device.state)], start_new_session=True)
+        self.addCleanup(stranger.wait)
+        self.addCleanup(stranger.kill)
+        self.device._write("session.json", {"id": "0123abcd", "pid": stranger.pid, "phase": "testing", "ready": True, "screen": SCREEN, "started": 0})
+        self.assertEqual(self.device.status()["state"], "stopped")
+        self.device.stop()
+        self.assertIsNone(stranger.poll())
+
+    def test_an_updated_runner_replaces_the_running_one(self):
+        self.start("sleep 60", wait=0.1)
+        self.become_ready()
+        before = self.device._read("session.json")
+        self.assertEqual(self.device.start(0.1)["session"], before["id"])
+        with mock.patch.object(direct_device, "runner_hash", return_value="new"):
+            self.device.start(0.1)
+        self.assertNotEqual(self.device._read("session.json")["id"], before["id"])
+        self.assertFalse(direct_device.alive(before["pid"]))
+
+
+class ServerTests(unittest.TestCase):
+    def test_stdio_conversation(self):
+        requests = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}, {"method": "notifications/initialized"},
+                    {"id": 2, "method": "tools/list"}, {"id": 3, "method": "ping"}, {"id": 4, "method": "nope"},
+                    {"id": 5, "method": "tools/call", "params": {"name": "wua_tap", "arguments": {"label": "a"}}},
+                    {"id": 6, "method": "tools/call", "params": {"name": "wua_setup", "arguments": {"action": "status", "udid": None}}}]
+        text = "".join(json.dumps({"jsonrpc": "2.0", **request}) + "\n" for request in requests) + "not json\n"
+        with tempfile.TemporaryDirectory() as directory:
+            done = subprocess.run([sys.executable, str(ROOT / "server/iwatch_use.py"), "--state-dir", directory], input=text, capture_output=True, text=True, timeout=60)
+        answers = {answer["id"]: answer for answer in map(json.loads, done.stdout.splitlines())}
+        self.assertEqual((done.returncode, done.stderr, set(answers)), (0, "", {1, 2, 3, 4, 5, 6, None}))
+        self.assertEqual(answers[1]["result"]["protocolVersion"], "2025-06-18")
+        self.assertEqual({tool["name"] for tool in answers[2]["result"]["tools"]}, set(iwatch_use.SCHEMAS))
+        self.assertEqual(answers[4]["error"]["code"], -32601)
+        self.assertTrue(answers[5]["result"]["isError"])
+        self.assertIn("not_configured", answers[6]["result"]["content"][0]["text"])
+
+
+class InstallTests(unittest.TestCase):
+    def test_someone_elses_registration_and_skill_are_left_alone(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": directory}):
+            cli = Path(directory) / "claude"
+            cli.write_text("#!/bin/sh\necho \"$@\" >> %s/calls\necho 'Args: /somewhere/else.py'\n" % directory)
+            cli.chmod(0o700)
+            skill = Path(directory) / "skills/iwatch-use/SKILL.md"
+            for remove in (False, True):
+                with self.assertRaises(install.Failed):
+                    install.claude(str(cli), remove)
+            self.assertEqual(set((Path(directory) / "calls").read_text().splitlines()), {"mcp get iwatch_use"})
+            self.assertFalse(skill.exists())
+            skill.parent.mkdir(parents=True)
+            skill.write_text("name: something-else")
+            with self.assertRaises(install.Failed):
+                install.claude(str(cli), False)
+            self.assertEqual(skill.read_text(), "name: something-else")
 
 
 if __name__ == "__main__":

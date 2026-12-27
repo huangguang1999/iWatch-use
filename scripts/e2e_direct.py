@@ -35,8 +35,10 @@ class Client:
         self.times.append((name, time.monotonic() - started))
         data = json.loads(result["content"][0]["text"])
         # A recording or workout app can take the screen back at any time; never keep gesturing at it.
-        front = data.get("foreground") or data.get("error", {}).get("observation", {}).get("foreground")
-        if self.expected_apps and front and front not in self.expected_apps and name != "wua_press_button":
+        screen = data if "foreground" in data else data.get("error", {}).get("observation", {})
+        front = screen.get("foreground")
+        ours = screen.get("system_prompt") and "iWatch-use" in json.dumps(screen.get("nodes"))
+        if self.expected_apps and front and front not in self.expected_apps and name != "wua_press_button" and not ours:
             raise Interrupted("%s returned with %s in front; stopped so nothing else is sent to it." % (name, front))
         return data
 
@@ -71,7 +73,14 @@ def main():
         check("ready", ready.get("ready"), ready)
         if failures:
             return 1
-        prefix = json.loads((Path(ready["observation"]["image"]["path"]).parents[1] / "config.json").read_text())["bundle_prefix"]
+        state = Path(ready["observation"]["image"]["path"]).parents[1]
+        config = json.loads((state / "config.json").read_text())
+        prefix = config["bundle_prefix"]
+        if prefix not in [app["bundle_id"] for app in client.call("wua_apps")["apps"]]:
+            # Xcode installs only the runner; the fixture app stays in the build products until somebody needs it.
+            product = next(state.glob("build/dd/Build/Products/*/IWatchUseHost.app"))
+            command = ["simctl", "install", config["udid"]] if config["simulator"] else ["devicectl", "device", "install", "app", "--device", config["udid"]]
+            subprocess.run(["xcrun", *command, str(product)], check=True, stdout=subprocess.DEVNULL)
 
         # An earlier run may have left the list scrolled; every position below assumes the top.
         client.call("wua_open_app", bundle_id=prefix, observe="none")
@@ -130,7 +139,10 @@ def main():
         check("sideways swipe does not tap a row", find(sideways, id="ABOUT_ID"), sideways)
         # Scrolled rows sit right next to the lines a swipe may take.
         scrolled = [(client.call("wua_crown", turns=0.25, observe="none"), client.call("wua_swipe", direction=direction))[1] for direction in ("left", "left", "right")]
-        check("sideways swipe on a scrolled list does not tap a row", all(find(result, id="通用", type="NavigationBar") or find(result, id="General", type="NavigationBar") for result in scrolled), scrolled)
+        title = (find(sideways, type="NavigationBar") or {}).get("id")
+        # Full-width rows on a small watch can leave no safe line; refusing is then the right answer.
+        stayed = [find(result, id=title, type="NavigationBar") and result.get("error", {}).get("code") in (None, "swipe_would_tap") for result in scrolled]
+        check("sideways swipe on a scrolled list does not tap a row", title and all(stayed), scrolled)
         back = client.call("wua_back")
         check("open Settings > General and go back", find(inside, id="ABOUT_ID") and find(back, id="GENERAL_ID"), {"inside": inside, "back": back})
         result = client.call("wua_press_button", name="crown")
@@ -225,7 +237,28 @@ def main():
               and find(expect_fail, label="Twins %d:%d" % (twin_a + 1, twin_b + 1)),
               expect_fail)
 
-        top = expect_fail
+        client.call("wua_scroll_find", selector={"element_id": "fixture.ask"}, direction="down")
+        asked = client.call("wua_tap", element_id="fixture.ask")
+        covered = client.call("wua_tap", element_id="fixture.ask")
+        answers = [client.call("wua_batch", steps=[{"op": "tap", "args": {"label": "Change"}}, {"op": "wait", "args": {"selector": {"label": "Answer change"}}}]),
+                   client.call("wua_batch", steps=[{"op": "tap", "args": {"element_id": "fixture.ask"}}, {"op": "tap", "args": {"label": "Keep"}}, {"op": "wait", "args": {"selector": {"label": "Answer keep"}}}])]
+        check("alert covers the app and takes the chosen answer",
+              find(asked, label="Change") and covered.get("error", {}).get("action_executed") is False and not any("error" in answer for answer in answers),
+              [asked, covered, answers])
+
+        client.call("wua_tap", element_id="fixture.ask.system")
+        time.sleep(1)
+        prompt = client.call("wua_observe")
+        if prompt.get("system_prompt"):  # watchOS asks only once per installation; afterwards the earlier answer comes back at once.
+            behind = client.call("wua_tap", element_id="fixture.answer")
+            answer = (find(prompt, type="Button") or find(prompt, type="Cell") or {}).get("label", "no answer visible")
+            client.call("wua_scroll_find", selector={"label": answer})
+            client.call("wua_tap", label=answer)
+            check("system prompt is readable and left to the caller", behind.get("error", {}).get("code") == "element_not_found" and behind["error"]["observation"].get("system_prompt"), [prompt, behind])
+        settled = client.call("wua_wait", selector={"element_id": "fixture.answer"})
+        check("system prompt is answered", settled.get("found", {}).get("label") in ("Answer allowed", "Answer denied"), settled)
+
+        top = settled
         for _ in range(4):
             if find(top, id="fixture.count"):
                 break

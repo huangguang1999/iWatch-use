@@ -1,6 +1,6 @@
 {
   "name": "iwatch-use",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "让 AI 直接操作真实的 Apple Watch：读屏、点击、滑动、输入文字、转表冠、打开 App。",
   "author": {"name": "huangguang1999", "url": "https://github.com/huangguang1999"},
   "homepage": "https://github.com/huangguang1999/iWatch-use",

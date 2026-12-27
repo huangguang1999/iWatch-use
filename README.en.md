@@ -17,8 +17,8 @@ Paste this into Claude Code or Codex on your Mac:
 ```text
 Install and configure iWatch-use for me: https://github.com/huangguang1999/iWatch-use
 
-Read the README and scripts/install.py first. Clone the repository somewhere sensible, check for
-full Xcode and xcodegen, then run python3 scripts/install.py.
+Read the README and scripts/install.py first. Clone the repository somewhere it can stay, check for
+full Xcode, then run python3 scripts/install.py.
 
 If this chat has no wua_ tools yet, tell me to open a new chat and continue there.
 Then follow the iwatch-use skill: list watches with wua_setup, configure mine with my own
@@ -31,17 +31,18 @@ exact steps and wait. Do not change my Apple developer account without my consen
 Or do it yourself:
 
 ```sh
-brew install xcodegen
 git clone https://github.com/huangguang1999/iWatch-use.git
 cd iWatch-use
 python3 scripts/install.py
 ```
 
-The installer registers with whichever of Claude Code and Codex it finds. For any other MCP client, register `python3 <repo>/server/iwatch_use.py` as a stdio server.
+The installer registers with whichever of Claude Code and Codex it finds; keep the folder afterwards. For any other MCP client, register `python3 <repo>/server/iwatch_use.py` as a stdio server.
+
+To update, run `git pull`, run `python3 scripts/install.py` again and open a new chat.
 
 ### Prepare the watch
 
-You need a Mac, full Xcode, Python 3.9+ and an Apple development team that can sign for a device. The simulator needs no signing.
+You need a Mac, full Xcode with watchOS support and an Apple development team that can sign for a device. The Python that comes with Xcode is enough and there are no other dependencies. The simulator needs no signing.
 
 1. Put the watch and the Mac on the same Wi-Fi network.
 2. On the watch, turn on Settings › Privacy & Security › Developer Mode and restart when asked.
@@ -49,6 +50,8 @@ You need a Mac, full Xcode, Python 3.9+ and an Apple development team that can s
 4. Wear the watch, unlocked, while using it.
 
 The first start builds and installs the runner and takes a few minutes. The watch may ask for its passcode: that is watchOS confirming UI automation. Enter it yourself within about a minute; if you miss it, start again.
+
+Once started, the runner keeps going for up to 4 hours and uses some extra battery. Have the agent stop it when you are done (`wua_setup` with `stop`).
 
 ## What it can do
 
@@ -83,32 +86,40 @@ There is no third-party server and no telemetry. Screenshots and settings stay i
 - **The watch must be unlocked.** Off the wrist it locks itself; you can still look, but not open apps.
 - **The watch face exposes no controls**, only a screenshot with coordinates.
 - **Open apps with `wua_open_app`.** Controls are not readable in an app opened from the app list.
-- **Payments, calls, messages and emergency features**: the skill tells the agent to ask you first. Only you enter the passcode.
+- **No sideways swipes on full-width rows.** The watch would treat them as taps, so they are refused rather than opening something by accident.
+- **When another app takes the screen**, it stops tapping and shows the agent the new screen first. For an ordinary notification it waits until the banner leaves, which adds about 5 s to that step. Incoming calls and alarms have not been tested specifically.
+- **Payments, calls, messages, emergency features and permission prompts**: the skill tells the agent to ask you first. Only you enter the passcode.
 
-Verified on one real watch so far: Apple Watch Ultra 2, watchOS 27.2.1, Xcode 27.2, with all 34 checks passing. See [VALIDATION.md](VALIDATION.md) (Chinese). The Action button is untested. The runner targets watchOS 10 and later, but other models and versions are untested; reports are welcome.
-
-The repository also contains a [mirroring mode](docs/mirroring.md) that goes through a paired iPhone and installs nothing on the watch. It is an early prototype, was never verified on a real watch, and is not installed by default.
+Verified on one real watch so far: Apple Watch Ultra 2, watchOS 27.2.1, Xcode 27.2. In the simulator it was checked on Ultra 2 and the 40 mm SE 3, in Chinese, English and right-to-left Arabic. The Action button is untested. The runner targets watchOS 10 and later, but other models and versions are untested; reports are welcome. Details are in [VALIDATION.md](VALIDATION.md) (Chinese).
 
 ## Troubleshooting
 
 **The watch does not appear in Device Hub.** Check that both are on the same Wi-Fi, then reopen the Developer Mode page on the watch.
 
-**`signing_failed`.** By default only certificates and profiles already on this Mac are used. Pass `allow_provisioning: true` to `wua_setup` to let Xcode register the watch and App IDs in your developer account.
+**The start fails.** `problem` in the result names the cause and the next step; `detail` holds Xcode's own words. The common ones:
+
+| Code | What to do |
+| --- | --- |
+| `team_required` | No development certificate was found, or there are several teams to choose from. Sign in under Xcode › Settings › Accounts first |
+| `signing_failed` | By default only certificates and profiles already on this Mac are used. If you agree, have the agent configure with `allow_provisioning: true`; Xcode then registers the watch and App IDs in your developer account |
+| `bundle_id_taken` | Choose your own `bundle_prefix`, such as `com.yourname.iwatch-use` |
+| `watchos_support_missing` | Run `xcodebuild -downloadPlatform watchOS`, a download of several GB |
+| `watch_unreachable` | Unlock the watch and keep it near the Mac on the same Wi-Fi; turn off a VPN or proxy and try again |
+| `automation_not_allowed` | Nobody answered the passcode prompt on the watch; start again |
 
 **Using it off the wrist.** Turn off Wrist Detection in the watch's Settings › Passcode. Heart rate, sleep and fall detection stop working and the watch no longer locks itself, so turn it back on afterwards.
 
-**Uninstall.** Stop the runner (`wua_setup` with `stop`), delete the iWatch-use and IWatchUseRunner-Runner apps on the watch, then run `claude mcp remove -s user iwatch_use` or `codex mcp remove iwatch_use`.
+**Uninstall.** Stop the runner (`wua_setup` with `stop`), delete the iWatch-use and IWatchUseRunner-Runner apps on the watch, then run `python3 scripts/install.py --uninstall`.
 
 ## Contributing
 
 ```sh
-git submodule update --init   # needed by the mirroring tests
 python3 -m unittest discover -s tests
 python3 scripts/check.py
 python3 scripts/e2e_direct.py  # full check on the configured watch or simulator
 ```
 
-Read [AGENTS.md](AGENTS.md) before changing code.
+Read [AGENTS.md](AGENTS.md) before changing code. An early prototype that went through Apple Watch Mirroring on the iPhone was never verified on a real watch; it is kept on the [`mirroring-prototype`](https://github.com/huangguang1999/iWatch-use/tree/mirroring-prototype) branch.
 
 ## License
 

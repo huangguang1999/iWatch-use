@@ -17,8 +17,13 @@ struct CommandError: Error {
 @MainActor
 final class Commands {
     static let watchFace = "com.apple.Carousel"
+    private let shell = Commands.application(Commands.watchFace)
     private var app = XCUIApplication()
     private(set) var bundle = ""
+    /// What was in front after the previous step, or empty when that step was meant to change it.
+    var reported = ""
+    /// Many MCP clients give up on a call after 60 s, so a whole batch shares one deadline.
+    private var deadline = Date.distantFuture
 
     private struct MergedNode {
         var dict: [String: Any]
@@ -47,15 +52,36 @@ final class Commands {
         }
     }
 
-    /// The last opened app while it is in front, otherwise the system shell (face, app list, Dock).
-    private func target() -> XCUIApplication {
-        if !bundle.isEmpty, app.state == .runningForeground { return app }
-        return XCUIApplication(bundleIdentifier: Self.watchFace)
+    /// Before every event XCTest answers prompts that are in the way by itself: it swipes them, then presses Cancel
+    /// or Don't Allow. That is the user's decision. The switch is private API, so it is looked up at run time.
+    private static func application(_ id: String) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: id)
+        if app.responds(to: NSSelectorFromString("setDoesNotHandleUIInterruptions:")) { app.setValue(true, forKey: "doesNotHandleUIInterruptions") }
+        return app
     }
 
-    var foreground: String { !bundle.isEmpty && app.state == .runningForeground ? bundle : Self.watchFace }
+    /// What a person sees: a system prompt, else the last opened app while it is in front, else the shell (face, app
+    /// list, Dock). A prompt, such as one for location access, belongs to the shell and covers an app that still
+    /// counts as in front; the shell's own tree leaves its content out.
+    private func target() -> XCUIElement {
+        let prompt = shell.alerts.firstMatch
+        if prompt.exists { return prompt }
+        return !bundle.isEmpty && app.state == .runningForeground ? app : shell
+    }
+
+    var foreground: String { target() === app ? bundle : Self.watchFace }
+    var systemPrompt: Bool { shell.alerts.firstMatch.exists }
+
+    /// A notification banner looks like a prompt but fills only the top of the screen and leaves by itself after about 5 s.
+    func waitOutBanner() -> Bool {
+        let banner = { [self] in
+            shell.alerts.firstMatch.exists && ((try? collectNodes()) ?? []).allSatisfy { $0.frame.maxY < shell.frame.height / 2 }
+        }
+        return banner() && poll(8) { !banner() }
+    }
 
     func execute(_ op: String, _ c: [String: Any], checkIssues: () throws -> Void) throws -> [String: Any] {
+        deadline = .distantFuture
         if op == "batch" {
             return try runBatch(c, checkIssues: checkIssues)
         }
@@ -67,6 +93,8 @@ final class Commands {
         if c["expect"] != nil, expectSelector == nil {
             throw CommandError(code: "invalid_argument", message: "expect needs label, label_contains, element_id or type.")
         }
+        _ = waitOutBanner()
+        if !["ping", "observe", "wait", "open_app"].contains(op), c["name"] as? String != "crown" { try checkForeground() }
         var out = try perform(op, c)
         try checkIssues()
         if let expectSel = expectSelector {
@@ -83,13 +111,20 @@ final class Commands {
         return out
     }
 
+    /// Another app (seen with a recorder) or a system prompt can take the screen between two steps; a gesture meant for the first must not land there.
+    private func checkForeground(afterSwipes swipes: Int = 0) throws {
+        guard !bundle.isEmpty, reported == bundle, foreground != bundle, !(waitOutBanner() && foreground == bundle) else { return }
+        throw CommandError(code: "foreground_changed", message: "\(bundle) is no longer in front; \(systemPrompt ? "a system prompt" : "something else") took the screen, so nothing \(swipes > 0 ? "more " : "")was sent. Look at the new screenshot before continuing.",
+                           executed: swipes > 0, details: swipes > 0 ? ["swipes": swipes] : [:])
+    }
+
     func perform(_ op: String, _ c: [String: Any]) throws -> [String: Any] {
         switch op {
         case "ping", "observe":
             break
         case "open_app":
             let id = try string(c, "bundle_id")
-            app = XCUIApplication(bundleIdentifier: id)
+            app = Self.application(id)
             bundle = id
             fast(on: app) { app.activate() }
             guard poll(10, { app.state == .runningForeground }) else { throw CommandError(code: "app_not_foreground", message: "\(id) did not come to the foreground; check that it is installed.", executed: true) }
@@ -142,15 +177,15 @@ final class Commands {
         guard let rawSteps = c["steps"] as? [[String: Any]], !rawSteps.isEmpty else {
             throw CommandError(code: "invalid_argument", message: "batch needs non-empty steps.")
         }
-        let batchStarted = Date()
+        deadline = Date().addingTimeInterval(35)
         var completed: [[String: Any]] = []
         for (index, step) in rawSteps.enumerated() {
-            if index > 0, Date().timeIntervalSince(batchStarted) > 40 {
+            if index > 0, Date() > deadline {
                 return [
                     "completed": completed.count,
                     "steps": completed,
                     "stopped_at": index,
-                    "error": CommandError(code: "time_budget", message: "Batch exceeded the 40 s time budget before step \(index).").dictionary,
+                    "error": CommandError(code: "time_budget", message: "Batch used up its 35 s before step \(index).").dictionary,
                 ]
             }
             let stepOp = step["op"] as? String ?? ""
@@ -166,6 +201,7 @@ final class Commands {
                 if stepOp != "scroll_find" {
                     RunLoop.current.run(until: Date().addingTimeInterval(0.4))
                 }
+                reported = stepOp == "press_button" ? "" : foreground
             } catch let error as CommandError {
                 return ["completed": completed.count, "steps": completed, "stopped_at": index, "error": error.dictionary]
             } catch {
@@ -181,7 +217,10 @@ final class Commands {
     private func type(_ c: [String: Any]) throws -> [String: Any] {
         let text = try string(c, "text"), app = target()
         let replace = c["replace"] as? Bool ?? false
-        guard poll(4, { app.keyboards.firstMatch.exists }) else {
+        // Watches without room for a QWERTY keyboard (SE, 40-44 mm) open the same sheet with Scribble and no keyboard element.
+        let sheet = app.descendants(matching: .any).matching(identifier: "TextInputHost").firstMatch
+        let open = { app.keyboards.firstMatch.exists || sheet.exists }
+        guard poll(4, open) else {
             throw CommandError(code: "input_sheet_missing", message: "No text input sheet is open; tap the text field first.")
         }
         fast {
@@ -208,10 +247,11 @@ final class Commands {
             return out
         }
         let width = app.frame.width
-        let confirm = app.buttons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY < 45 && $0.frame.midX > width / 2 }
+        let mirrored = Locale.Language(identifier: Locale.preferredLanguages.first ?? "en").characterDirection == .rightToLeft
+        let confirm = app.buttons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY < 45 && ($0.frame.midX > width / 2) != mirrored }
         guard confirm.count == 1 else { throw CommandError(code: "confirm_not_found", message: "Text was typed but the sheet's confirm button is ambiguous; observe and tap it.", executed: true) }
         fast { confirm[0].tap() }
-        guard poll(4, { !app.keyboards.firstMatch.exists }) else { throw CommandError(code: "sheet_still_open", message: "Text was typed but the input sheet stayed open.", executed: true) }
+        guard poll(4, { !open() }) else { throw CommandError(code: "sheet_still_open", message: "Text was typed but the input sheet stayed open.", executed: true) }
         out["submitted"] = true
         return out
     }
@@ -221,7 +261,9 @@ final class Commands {
         var nodes: [MergedNode] = []
         func visit(_ s: any XCUIElementSnapshot) {
             let f = s.frame, value = s.value.map { "\($0)" } ?? ""
-            if !(s.label.isEmpty && s.identifier.isEmpty && value.isEmpty), !f.isEmpty, f.intersects(screen), s.elementType != .application, s.elementType != .window {
+            // Null and infinite frames exist; they cannot be written as JSON or converted to Int.
+            let sane = [f.minX, f.minY, f.width, f.height].allSatisfy { $0.magnitude < 100_000 }
+            if sane, !(s.label.isEmpty && s.identifier.isEmpty && value.isEmpty), !f.isEmpty, f.intersects(screen), s.elementType != .application, s.elementType != .window {
                 let cleanId = (!s.identifier.isEmpty && !s.identifier.hasPrefix("_Tt")) ? s.identifier : ""
                 var node: [String: Any] = ["type": Self.names[s.elementType] ?? "Other", "rect": [f.minX, f.minY, f.width, f.height].map { ($0 * 10).rounded() / 10 }]
                 if !s.label.isEmpty { node["label"] = s.label }
@@ -401,7 +443,7 @@ final class Commands {
         } else {
             chosen = matches[0]
         }
-        guard let coord = hittableCoordinate(for: chosen) else {
+        guard let coord = hittableCoordinate(for: chosen) ?? (waitOutBanner() ? hittableCoordinate(for: chosen) : nil) else {
             throw CommandError(code: "element_not_hittable", message: "Matched element (\(selector.summary)) exists but is covered or off screen; scroll first.")
         }
         return coord
@@ -416,7 +458,7 @@ final class Commands {
             throw CommandError(code: "invalid_argument", message: "timeout_seconds must be 0...20.")
         }
         var found: MergedNode?
-        let ok = poll(timeout) {
+        let ok = poll(min(timeout, max(0, deadline.timeIntervalSinceNow))) {
             let matches = (try? collectNodes()).map { matchNodes(selector, in: $0) } ?? []
             if let idx = selector.index {
                 guard idx < matches.count else { return false }
@@ -456,9 +498,10 @@ final class Commands {
         }
         var swipes = 0
         var previousSignature: [String]?
-        // The Mac stops waiting at 60 s; give up first, or the watch would keep swiping unattended.
-        let deadline = Date().addingTimeInterval(35)
+        // Give up before the Mac does, or the watch would keep swiping unattended.
+        let deadline = min(self.deadline, Date().addingTimeInterval(30))
         while true {
+            try checkForeground(afterSwipes: swipes)
             let current = try collectNodes()
             let matches = matchNodes(selector, in: current)
             if selector.index == nil, matches.count > 1 {
@@ -587,7 +630,7 @@ final class Commands {
     /// The skip is private API, so it is looked up at run time and XCTest's own behavior is kept without it.
     /// Approach from callstack/agent-device (MIT); see THIRD_PARTY_NOTICES.md.
     private func fast(on other: XCUIApplication? = nil, _ body: () -> Void) {
-        let app = other ?? target(), selector = NSSelectorFromString("_performWithInteractionOptions:block:")
+        let app = other ?? (self.app.state == .runningForeground ? self.app : shell), selector = NSSelectorFromString("_performWithInteractionOptions:block:")
         guard app.responds(to: selector) else { return body() }
         typealias Perform = @convention(c) (NSObject, Selector, UInt, @convention(block) () -> Void) -> Void
         let perform = unsafeBitCast(app.method(for: selector), to: Perform.self)

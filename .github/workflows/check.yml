@@ -10,10 +10,16 @@ jobs:
         python: ["3.9", "3.13"]
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
       - run: python3 -m unittest discover -s tests
       - run: python3 scripts/check.py
+  runner:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version
+      - run: >
+          xcodebuild build-for-testing -quiet -project runner/IWatchUse.xcodeproj -scheme IWatchUseRunner
+          -destination "generic/platform=watchOS Simulator" -derivedDataPath build CODE_SIGNING_ALLOWED=NO

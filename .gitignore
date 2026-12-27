@@ -5,3 +5,5 @@ tmp/
 dist/
 .env
 *.local.json
+build/
+xcuserdata/
