@@ -13,6 +13,7 @@ struct HostApp: App {
     @State private var slowReady = false
     @State private var asking = false
     @State private var answer = "none"
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -37,6 +38,13 @@ struct HostApp: App {
                         }
                     }.accessibilityIdentifier("fixture.ask.system")
                     Text("Answer \(answer)").accessibilityIdentifier("fixture.answer")
+                    Button("Notify") {
+                        let content = UNMutableNotificationContent()
+                        content.title = "Fixture notification"
+                        content.body = "Leaves by itself"
+                        // Shown only while another app is in front.
+                        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "fixture", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)))
+                    }.accessibilityIdentifier("fixture.notify")
                     Text(slowReady ? "Slow Ready \(slowRuns)" : "Idle")
                         .accessibilityIdentifier(slowReady ? "fixture.slow.done" : "fixture.slow.idle")
                     Button("Trigger Slow") {
@@ -56,6 +64,7 @@ struct HostApp: App {
                     Button("Change") { answer = "change" }
                 }
                 .navigationTitle("iWatch-use")
+                .onChange(of: phase) { if phase == .active { UNUserNotificationCenter.current().removeAllDeliveredNotifications() } }
             }
         }
     }

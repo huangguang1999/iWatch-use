@@ -88,6 +88,8 @@ def main():
         result = client.call("wua_open_app", bundle_id=prefix)
         start = find(result, id="fixture.count")
         check("open app", result.get("foreground") == prefix and start, result)
+        if failures:
+            return 1
         client.expected_apps = (prefix, "com.apple.NanoSettings")
         count = int(start["label"].split()[1])
         result = client.call("wua_tap", element_id="fixture.count")
@@ -251,12 +253,25 @@ def main():
         prompt = client.call("wua_observe")
         if prompt.get("system_prompt"):  # watchOS asks only once per installation; afterwards the earlier answer comes back at once.
             behind = client.call("wua_tap", element_id="fixture.answer")
-            answer = (find(prompt, type="Button") or find(prompt, type="Cell") or {}).get("label", "no answer visible")
-            client.call("wua_scroll_find", selector={"label": answer})
+            shown = client.call("wua_crown", turns=1)  # "Allow" comes last in every language and may start below the screen.
+            answer = next((node["label"] for node in reversed(shown.get("nodes", [])) if node["type"] in ("Button", "Cell") and node.get("label")), "no answer visible")
             client.call("wua_tap", label=answer)
             check("system prompt is readable and left to the caller", behind.get("error", {}).get("code") == "element_not_found" and behind["error"]["observation"].get("system_prompt"), [prompt, behind])
         settled = client.call("wua_wait", selector={"element_id": "fixture.answer"})
         check("system prompt is answered", settled.get("found", {}).get("label") in ("Answer allowed", "Answer denied"), settled)
+
+        if settled.get("found", {}).get("label") == "Answer allowed":
+            client.call("wua_scroll_find", selector={"element_id": "fixture.notify"})
+            client.call("wua_tap", element_id="fixture.notify", observe="none")
+            steps = [client.call("wua_open_app", bundle_id="com.apple.NanoSettings")]
+            until = time.monotonic() + 20
+            while time.monotonic() < until and "error" not in steps[-1] and not any(step.get("waited_for_notification") for step in steps):
+                steps.append(client.call("wua_back") if find(steps[-1], id="ABOUT_ID") else client.call("wua_tap", element_id="GENERAL_ID"))
+            check("notification banner is waited out", steps[-1].get("waited_for_notification") and "error" not in steps[-1] and not steps[-1].get("system_prompt")
+                  and find(steps[-1], id="ABOUT_ID" if len(steps) % 2 == 0 else "GENERAL_ID"), steps[-2:])
+            settled = client.call("wua_open_app", bundle_id=prefix)
+        else:
+            print("SKIP notification banner is waited out  (notifications were not allowed for the test app)")
 
         top = settled
         for _ in range(4):

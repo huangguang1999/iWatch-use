@@ -60,28 +60,36 @@ final class Commands {
         return app
     }
 
+    /// An Ultra 2 always reports one more alert that fills the screen and holds nothing, so only one with content counts.
+    private var prompt: XCUIElement { shell.alerts.containing(NSPredicate(format: "label != ''")).firstMatch }
+
     /// What a person sees: a system prompt, else the last opened app while it is in front, else the shell (face, app
     /// list, Dock). A prompt, such as one for location access, belongs to the shell and covers an app that still
     /// counts as in front; the shell's own tree leaves its content out.
     private func target() -> XCUIElement {
-        let prompt = shell.alerts.firstMatch
+        let prompt = self.prompt
         if prompt.exists { return prompt }
         return !bundle.isEmpty && app.state == .runningForeground ? app : shell
     }
 
     var foreground: String { target() === app ? bundle : Self.watchFace }
-    var systemPrompt: Bool { shell.alerts.firstMatch.exists }
+    var systemPrompt: Bool { prompt.exists }
+    private(set) var waitedForNotification = false
 
     /// A notification banner looks like a prompt but fills only the top of the screen and leaves by itself after about 5 s.
+    @discardableResult
     func waitOutBanner() -> Bool {
         let banner = { [self] in
-            shell.alerts.firstMatch.exists && ((try? collectNodes()) ?? []).allSatisfy { $0.frame.maxY < shell.frame.height / 2 }
+            systemPrompt && ((try? collectNodes()) ?? []).allSatisfy { $0.frame.maxY < shell.frame.height / 2 }
         }
-        return banner() && poll(8) { !banner() }
+        guard banner() else { return false }
+        waitedForNotification = true
+        return poll(8) { !banner() }
     }
 
     func execute(_ op: String, _ c: [String: Any], checkIssues: () throws -> Void) throws -> [String: Any] {
         deadline = .distantFuture
+        waitedForNotification = false
         if op == "batch" {
             return try runBatch(c, checkIssues: checkIssues)
         }
@@ -93,7 +101,7 @@ final class Commands {
         if c["expect"] != nil, expectSelector == nil {
             throw CommandError(code: "invalid_argument", message: "expect needs label, label_contains, element_id or type.")
         }
-        _ = waitOutBanner()
+        waitOutBanner()
         if !["ping", "observe", "wait", "open_app"].contains(op), c["name"] as? String != "crown" { try checkForeground() }
         var out = try perform(op, c)
         try checkIssues()
@@ -257,7 +265,8 @@ final class Commands {
     }
 
     private func collectNodes() throws -> [MergedNode] {
-        let source = target(), screen = source.frame
+        // Not element.frame: XCTest records a failure when a banner leaves at that moment, whereas snapshot() only throws.
+        let source = try target().snapshot(), screen = source.frame
         var nodes: [MergedNode] = []
         func visit(_ s: any XCUIElementSnapshot) {
             let f = s.frame, value = s.value.map { "\($0)" } ?? ""
@@ -285,7 +294,7 @@ final class Commands {
             }
             s.children.forEach(visit)
         }
-        visit(try source.snapshot())
+        visit(source)
         return nodes
     }
 
@@ -425,10 +434,13 @@ final class Commands {
 
     private func resolveElement(_ selector: Query) throws -> XCUICoordinate {
         var matches: [MergedNode] = []
-        _ = poll(2) {
-            matches = (try? collectNodes()).map { matchNodes(selector, in: $0) } ?? []
-            return !matches.isEmpty
+        let search = { [self] in
+            poll(2) {
+                matches = (try? collectNodes()).map { matchNodes(selector, in: $0) } ?? []
+                return !matches.isEmpty
+            }
         }
+        if !search(), waitOutBanner() { _ = search() }
         guard !matches.isEmpty else {
             throw CommandError(code: "element_not_found", message: "No element matching \(selector.summary) on screen.")
         }

@@ -55,7 +55,8 @@ final class RunnerTests: XCTestCase {
                 if mode != "none", let settle = (command["settle"] as? NSNumber)?.doubleValue, settle > 0 {
                     RunLoop.current.run(until: Date().addingTimeInterval(settle))
                 }
-                if commands.waitOutBanner() { result["waited_for_notification"] = true }
+                commands.waitOutBanner()
+                if commands.waitedForNotification { result["waited_for_notification"] = true }
                 if mode == "tree" || mode == "both" {
                     let limit = (command["limit"] as? NSNumber)?.intValue ?? 80
                     do { result.merge(try commands.tree(limit: limit)) { $1 } } catch { result["tree_error"] = "\(error)" }
