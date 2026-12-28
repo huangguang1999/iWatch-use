@@ -96,7 +96,7 @@ DESCRIPTIONS = {
     "wua_open_app": "Bring an installed watch app to the front.",
     "wua_tap": "Tap one element by selector (label, label_contains, element_id, type, index) or a point in watch points. Duplicate matches fail with ambiguous_target and candidates.",
     "wua_long_press": "Touch and hold an element by selector or a point in watch points.",
-    "wua_swipe": "One swipe without inertia, about half a screen, optionally inside region, on a line that avoids tapping a control. Use wua_back to go back.",
+    "wua_swipe": "One swipe without inertia, about half a screen, optionally inside region, on a line that avoids tapping a control and far enough from the edge not to go back. Use wua_back to go back.",
     "wua_scroll_find": "Swipe on the watch until a unique unobstructed element matching selector appears, or report reached_end / max_swipes exhaustion.",
     "wua_wait": "Poll on the watch until an element matching selector appears within timeout_seconds.",
     "wua_back": "Press the navigation back button in any language. Refused when the screen has none.",
@@ -111,7 +111,7 @@ INSTRUCTIONS = (
     "When an app's bundle ID is unknown, look it up with wua_apps first. Chain known consecutive steps (such as tapping a field then typing, or opening an app then scrolling) with wua_batch to avoid per-step transfer round-trips. "
     "Coordinates are watch points: image pixel times image.pixel_to_point. Prefer selectors (label, label_contains, element_id, type) from fresh nodes; when ambiguous_target is returned, choose index from error.candidates instead of guessing. "
     "After opening an app from the app list or the face, controls are unavailable until wua_open_app names it; use the screenshot meanwhile. foreground=com.apple.Carousel means the face, the app list or an app wua_open_app has not named. "
-    "system_prompt=true means watchOS is asking something, such as access to location, on top of every app: nodes are the prompt's own. Ask the user which answer to give, tap it, then continue. "
+    "system_prompt=true means watchOS is asking or telling something, such as access to location or a finished timer, on top of every app: nodes are the prompt's own. Ask the user which answer to give, tap it, then continue; wua_open_app is refused until then. "
     "Each action returns the next screenshot; inspect it before continuing. When uncertain=true, or when wua_batch reports completed > 0, never replay completed steps: observe first. "
     "The watch must be worn and unlocked. Never enter its passcode; ask the user. Confirm with the user before payments, calls, messages, emergency features, workouts or deletions. When the user is done with the watch, end the runner with wua_setup(action=stop) to save its battery."
 )

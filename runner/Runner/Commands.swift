@@ -20,10 +20,16 @@ final class Commands {
     private let shell = Commands.application(Commands.watchFace)
     private var app = XCUIApplication()
     private(set) var bundle = ""
-    /// What was in front after the previous step, or empty when that step was meant to change it.
-    var reported = ""
+    /// What was in front after the previous step, or nil when that step was meant to change it.
+    var reported: Front?
     /// Many MCP clients give up on a call after 60 s, so a whole batch shares one deadline.
     private var deadline = Date.distantFuture
+
+    struct Front {
+        let app: String
+        /// watchOS covers the screen with a question or a message of its own.
+        let prompt: Bool
+    }
 
     private struct MergedNode {
         var dict: [String: Any]
@@ -63,24 +69,39 @@ final class Commands {
     /// An Ultra 2 always reports one more alert that fills the screen and holds nothing, so only one with content counts.
     private var prompt: XCUIElement { shell.alerts.containing(NSPredicate(format: "label != ''")).firstMatch }
 
+    private var appInFront: Bool { !["", Self.watchFace].contains(bundle) && app.state == .runningForeground }
+
+    /// Some system pages are no alert: the Action button's first-use page, or "Do Not Disturb failed". The app below still
+    /// counts as in front and takes no touches. Behind an app the shell otherwise has no button (watchOS 27.2).
+    private var systemPage: Bool {
+        guard appInFront, let root = try? shell.snapshot() else { return false }
+        func covers(_ s: any XCUIElementSnapshot) -> Bool {
+            s.elementType == .button && s.frame.maxY > root.frame.height / 2 || s.children.contains(where: covers)
+        }
+        return covers(root)
+    }
+
     /// What a person sees: a system prompt, else the last opened app while it is in front, else the shell (face, app
     /// list, Dock). A prompt, such as one for location access, belongs to the shell and covers an app that still
     /// counts as in front; the shell's own tree leaves its content out.
     private func target() -> XCUIElement {
         let prompt = self.prompt
         if prompt.exists { return prompt }
-        return !bundle.isEmpty && app.state == .runningForeground ? app : shell
+        return appInFront && !systemPage ? app : shell
     }
 
-    var foreground: String { target() === app ? bundle : Self.watchFace }
-    var systemPrompt: Bool { prompt.exists }
+    func front() -> Front {
+        let covered = prompt.exists || systemPage
+        return Front(app: appInFront && !covered ? bundle : Self.watchFace, prompt: covered)
+    }
+
     private(set) var waitedForNotification = false
 
     /// A notification banner looks like a prompt but fills only the top of the screen and leaves by itself after about 5 s.
     @discardableResult
     func waitOutBanner() -> Bool {
         let banner = { [self] in
-            systemPrompt && ((try? collectNodes()) ?? []).allSatisfy { $0.frame.maxY < shell.frame.height / 2 }
+            prompt.exists && ((try? collectNodes()) ?? []).allSatisfy { $0.frame.maxY < shell.frame.height / 2 }
         }
         guard banner() else { return false }
         waitedForNotification = true
@@ -102,7 +123,7 @@ final class Commands {
             throw CommandError(code: "invalid_argument", message: "expect needs label, label_contains, element_id or type.")
         }
         waitOutBanner()
-        if !["ping", "observe", "wait", "open_app"].contains(op), c["name"] as? String != "crown" { try checkForeground() }
+        if !["ping", "observe", "wait"].contains(op) { try checkForeground(leaving: op == "open_app" || c["name"] as? String == "crown") }
         var out = try perform(op, c)
         try checkIssues()
         if let expectSel = expectSelector {
@@ -120,9 +141,16 @@ final class Commands {
     }
 
     /// Another app (seen with a recorder) or a system prompt can take the screen between two steps; a gesture meant for the first must not land there.
-    private func checkForeground(afterSwipes swipes: Int = 0) throws {
-        guard !bundle.isEmpty, reported == bundle, foreground != bundle, !(waitOutBanner() && foreground == bundle) else { return }
-        throw CommandError(code: "foreground_changed", message: "\(bundle) is no longer in front; \(systemPrompt ? "a system prompt" : "something else") took the screen, so nothing \(swipes > 0 ? "more " : "")was sent. Look at the new screenshot before continuing.",
+    /// The crown and open_app may leave whatever app is in front, but not a prompt nobody has seen yet.
+    private func checkForeground(leaving: Bool = false, afterSwipes swipes: Int = 0) throws {
+        guard let reported = reported else { return }
+        let changed = { [self] in
+            let now = front()
+            return now.prompt && !reported.prompt || !leaving && reported.app == bundle && now.app != bundle
+        }
+        guard changed(), !(waitOutBanner() && !changed()) else { return }
+        let prompt = front().prompt
+        throw CommandError(code: "foreground_changed", message: "\(prompt ? "A system prompt" : "Something else") took the screen from \(reported.app), so nothing \(swipes > 0 ? "more " : "")was sent. Look at the new screenshot before continuing.",
                            executed: swipes > 0, details: swipes > 0 ? ["swipes": swipes] : [:])
     }
 
@@ -132,6 +160,8 @@ final class Commands {
             break
         case "open_app":
             let id = try string(c, "bundle_id")
+            // The prompt would stay on top of the new app, or leave without the user's answer.
+            guard !front().prompt else { throw CommandError(code: "system_prompt", message: "A system prompt covers the screen, so \(id) was not opened. Ask the user how to answer it first.") }
             app = Self.application(id)
             bundle = id
             fast(on: app) { app.activate() }
@@ -209,7 +239,7 @@ final class Commands {
                 if stepOp != "scroll_find" {
                     RunLoop.current.run(until: Date().addingTimeInterval(0.4))
                 }
-                reported = stepOp == "press_button" ? "" : foreground
+                reported = stepOp == "press_button" ? nil : front()
             } catch let error as CommandError {
                 return ["completed": completed.count, "steps": completed, "stopped_at": index, "error": error.dictionary]
             } catch {
@@ -572,16 +602,20 @@ final class Commands {
         }
         var controls: [CGRect] = []
         func visit(_ s: any XCUIElementSnapshot) {
-            if [.button, .cell, .link, .switch, .toggle, .slider, .textField].contains(s.elementType) { controls.append(s.frame.insetBy(dx: -4, dy: -4)) }
+            // A page of a paged view is a cell as large as the screen; dragging it is how pages are turned.
+            let page = s.elementType == .cell && s.frame.height > size.height * 0.8
+            if !page, [.button, .cell, .link, .switch, .toggle, .slider, .textField].contains(s.elementType) { controls.append(s.frame.insetBy(dx: -4, dy: -4)) }
             s.children.forEach(visit)
         }
         visit(try app.snapshot())
         let along: (CGFloat, CGFloat), vertical = direction == "up" || direction == "down"
+        // Started near the edge, a sideways drag goes back instead of turning the page: up to 36 pt on 40 mm, 27 pt on an Ultra 2.
+        let side = region == nil ? max(0.15, 44 / box.width) : 0.15
         switch direction {
         case "up": along = (0.8, 0.25)
         case "down": along = (0.3, 0.85)
-        case "left": along = (0.85, 0.15)
-        case "right": along = (0.15, 0.85)
+        case "left": along = (1 - side, 0.1)
+        case "right": along = (side, 0.9)
         default: throw CommandError(code: "invalid_argument", message: "direction must be up, down, left or right")
         }
         for across in (vertical ? [0.5, 0.25, 0.75, 0.97] : [0.5, 0.35, 0.65, 0.24, 0.97, 0.08]) as [CGFloat] {

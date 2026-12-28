@@ -247,15 +247,29 @@ def main():
               find(asked, label="Change") and covered.get("error", {}).get("action_executed") is False and not any("error" in answer for answer in answers),
               [asked, covered, answers])
 
+        client.call("wua_scroll_find", selector={"element_id": "fixture.pages"}, direction="down")
+        client.call("wua_tap", element_id="fixture.pages")
+        turned = [client.call("wua_swipe", direction=direction) for direction in ("left", "right")]
+        pages = [next((page for page in (1, 2, 3) if find(result, label="Page %d" % page)), None) for result in turned]
+        returned = client.call("wua_back")
+        # Right-to-left languages turn pages the other way round.
+        check("sideways swipe turns a page and does not go back", pages in ([2, 1], [1, 2]) and find(returned, id="fixture.pages"), [turned, returned])
+
+        client.call("wua_scroll_find", selector={"element_id": "fixture.ask.system"})
         client.call("wua_tap", element_id="fixture.ask.system")
-        time.sleep(1)
-        prompt = client.call("wua_observe")
+        time.sleep(3)
+        unseen = client.call("wua_open_app", bundle_id="com.apple.NanoSettings")
+        prompt = unseen.get("error", {}).get("observation", {})
         if prompt.get("system_prompt"):  # watchOS asks only once per installation; afterwards the earlier answer comes back at once.
             behind = client.call("wua_tap", element_id="fixture.ask.system")
+            leaving = client.call("wua_open_app", bundle_id="com.apple.NanoSettings")
             shown = client.call("wua_crown", turns=1)  # "Allow" comes last in every language and may start below the screen.
             answer = next((node["label"] for node in reversed(shown.get("nodes", [])) if node["type"] in ("Button", "Cell") and node.get("label")), "no answer visible")
             client.call("wua_tap", label=answer)
-            check("system prompt is readable and left to the caller", behind.get("error", {}).get("code") == "element_not_found" and behind["error"]["observation"].get("system_prompt"), [prompt, behind])
+            check("system prompt is readable and left to the caller", [step.get("error", {}).get("code") for step in (unseen, behind, leaving)] == ["foreground_changed", "element_not_found", "system_prompt"]
+                  and leaving["error"]["observation"].get("system_prompt"), [unseen, behind, leaving])
+        else:
+            client.call("wua_open_app", bundle_id=prefix)
         settled = client.call("wua_wait", selector={"label": "System allowed"}, timeout_seconds=3)
         allowed = "error" not in settled
         check("system prompt is answered", allowed or find(settled, label="System denied"), settled)
@@ -305,8 +319,18 @@ def main():
               and find(batch_mid, label="Count %d" % (c0 + 2)),
               batch_mid)
 
-        client.call("wua_press_button", name="crown", observe="none")
         client.expected_apps = ()
+        if config["simulator"]:  # On someone's watch the Action button may start a workout or a dive.
+            page = client.call("wua_press_button", name="action")
+            cancel = find(page, id="carousel.actionButtonMiniBuddy.button.cancel")
+            if cancel:  # Shown until a function is chosen. It is not an alert, and the app below still counts as in front.
+                behind = client.call("wua_tap", element_id="fixture.count")
+                closed = client.call("wua_tap", element_id=cancel["id"])
+                check("system page that is no alert covers the app", page.get("system_prompt") and behind.get("error", {}).get("code") == "element_not_found"
+                      and closed.get("foreground") == prefix and not closed.get("system_prompt"), [page, behind, closed])
+            else:
+                print("SKIP system page that is no alert covers the app  (no Action button, or it already has a function)")
+        client.call("wua_press_button", name="crown", observe="none")
         for _ in range(5):
             client.call("wua_observe")
     except Interrupted as error:

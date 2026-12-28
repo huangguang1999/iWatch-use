@@ -8,7 +8,7 @@ import traceback
 
 from errors import WatchError, reject
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
 

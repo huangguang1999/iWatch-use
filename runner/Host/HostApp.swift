@@ -34,10 +34,16 @@ struct HostApp: App {
                         .onLongPressGesture { held += 1 }
                         .accessibilityIdentifier("fixture.held")
                     ForEach(0..<12, id: \.self) { Text("Row \($0)") }
+                    NavigationLink("Pages") {
+                        TabView { ForEach(1..<4) { Text("Page \($0)") } }.tabViewStyle(.page)
+                    }.accessibilityIdentifier("fixture.pages")
                     Button("Ask \(answer)") { asking = true }.accessibilityIdentifier("fixture.ask")
+                    // Asks after the tap has been reported, so the next step is the first to meet the prompt.
                     Button("System \(access)") {
-                        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
-                            DispatchQueue.main.async { access = granted ? "allowed" : "denied" }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                            UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
+                                DispatchQueue.main.async { access = granted ? "allowed" : "denied" }
+                            }
                         }
                     }.accessibilityIdentifier("fixture.ask.system")
                     // Sent once another app is in front: watchOS shows no banner for the app being used.

@@ -79,9 +79,10 @@ final class RunnerTests: XCTestCase {
                 if mode == "none" || attempt == 2 || !commands.waitOutBanner() { break }
             }
             if commands.waitedForNotification { result["waited_for_notification"] = true }
-            commands.reported = commands.foreground
-            result["foreground"] = commands.reported
-            if commands.systemPrompt { result["system_prompt"] = true }
+            let front = commands.front()
+            commands.reported = front
+            result["foreground"] = front.app
+            if front.prompt { result["system_prompt"] = true }
         }
         capturing = false
         result["total_ms"] = Int(Date().timeIntervalSince(started) * 1000)
