@@ -8,12 +8,14 @@ Read README.md before changing the implementation.
 ## Rules
 
 - Never add sockets or HTTP to the runner; watchOS blocks them on hardware (Apple TN3135).
-- Keep every action one-shot: a command is marked consumed before it executes and the inbox is cleared at start. A timeout is reported as uncertain, never replayed.
+- Keep every action one-shot: a command is marked consumed before it executes and the inbox is cleared at start. A timeout is reported as uncertain, never replayed. Only `observe` is delivered a second time, because an idle watch often misses the first copy.
 - Each command costs about 1.5 s of transfer on hardware, so loops and multi-step logic belong in the runner. Give every runner loop a deadline shorter than the Mac's timeout.
 - No tool call may take longer than 60 s, because many MCP clients give up then. `wua_ready` returns `building` or `starting` before that.
 - Activating an app that is not installed hangs the runner for good, and one without a screen blocks it for about 70 s. `check_installed` must stay in front of every delivery.
 - Never send a gesture when another app has replaced the one last reported in front (`foreground_changed`).
 - XCTest answers system prompts by itself (swipe, then Cancel or Don't Allow) unless `doesNotHandleUIInterruptions` is set. Create every `XCUIApplication` that receives events through `Commands.application`, and use `target()`, which returns a system prompt when one covers the app.
+- A notification banner can come up at any moment and hides the app's controls for about 5 s. Look things up with `search`, not `poll`, so that the lookup is repeated once it has left.
+- An Ultra 2 always reports one alert that fills the screen and holds nothing; simulators do not. Only an alert with content counts (`prompt`).
 - A command file must outlive its execution, because devicectl reads it back after copying.
 - Do not rely on English labels: locate system controls by identifier or position, and remember right-to-left languages and watches without a full keyboard.
 - An error message must tell a first-time user what to do next. Add newly seen Xcode failures to `HINTS`.

@@ -106,7 +106,7 @@ final class Commands {
         var out = try perform(op, c)
         try checkIssues()
         if let expectSel = expectSelector {
-            let met = poll(3) {
+            let met = search(3) {
                 let matches = (try? collectNodes()).map { matchNodes(expectSel, in: $0) } ?? []
                 if let idx = expectSel.index { return idx < matches.count }
                 return !matches.isEmpty
@@ -152,7 +152,7 @@ final class Commands {
         case "back":
             var back: [XCUIElement] = []
             // During a push the new content is readable before its back button is.
-            guard poll(2, {
+            guard search(2, {
                 back = target().buttons.matching(identifier: "BackButton").allElementsBoundByIndex.filter { $0.isHittable }
                 return back.count == 1
             }) else { throw CommandError(code: "no_back_button", message: "This screen has no back button; tap its close control or press the crown.") }
@@ -223,12 +223,15 @@ final class Commands {
     /// watchOS edits text in a system sheet. Its confirm button is localized, so it is located by
     /// position (top trailing) in the sheet, never by an English label.
     private func type(_ c: [String: Any]) throws -> [String: Any] {
-        let text = try string(c, "text"), app = target()
+        let text = try string(c, "text")
+        var app = target()
         let replace = c["replace"] as? Bool ?? false
         // Watches without room for a QWERTY keyboard (SE, 40-44 mm) open the same sheet with Scribble and no keyboard element.
-        let sheet = app.descendants(matching: .any).matching(identifier: "TextInputHost").firstMatch
-        let open = { app.keyboards.firstMatch.exists || sheet.exists }
-        guard poll(4, open) else {
+        let open = { [self] in
+            app = target()
+            return app.keyboards.firstMatch.exists || app.descendants(matching: .any).matching(identifier: "TextInputHost").firstMatch.exists
+        }
+        guard search(4, open) else {
             throw CommandError(code: "input_sheet_missing", message: "No text input sheet is open; tap the text field first.")
         }
         fast {
@@ -254,6 +257,7 @@ final class Commands {
             out["submitted"] = false
             return out
         }
+        waitOutBanner()  // It covers the confirm button.
         let width = app.frame.width
         let mirrored = Locale.Language(identifier: Locale.preferredLanguages.first ?? "en").characterDirection == .rightToLeft
         let confirm = app.buttons.allElementsBoundByIndex.filter { $0.isHittable && $0.frame.minY < 45 && ($0.frame.midX > width / 2) != mirrored }
@@ -434,13 +438,10 @@ final class Commands {
 
     private func resolveElement(_ selector: Query) throws -> XCUICoordinate {
         var matches: [MergedNode] = []
-        let search = { [self] in
-            poll(2) {
-                matches = (try? collectNodes()).map { matchNodes(selector, in: $0) } ?? []
-                return !matches.isEmpty
-            }
+        _ = search(2) {
+            matches = (try? collectNodes()).map { matchNodes(selector, in: $0) } ?? []
+            return !matches.isEmpty
         }
-        if !search(), waitOutBanner() { _ = search() }
         guard !matches.isEmpty else {
             throw CommandError(code: "element_not_found", message: "No element matching \(selector.summary) on screen.")
         }
@@ -470,7 +471,7 @@ final class Commands {
             throw CommandError(code: "invalid_argument", message: "timeout_seconds must be 0...20.")
         }
         var found: MergedNode?
-        let ok = poll(min(timeout, max(0, deadline.timeIntervalSinceNow))) {
+        let ok = search(min(timeout, max(0, deadline.timeIntervalSinceNow))) {
             let matches = (try? collectNodes()).map { matchNodes(selector, in: $0) } ?? []
             if let idx = selector.index {
                 guard idx < matches.count else { return false }
@@ -629,6 +630,11 @@ final class Commands {
     }
 
     /// waitForExistence always sleeps a second before its first check; most elements are already there.
+    /// Looks again when a banner came up meanwhile: until it leaves, the app's own controls cannot be read.
+    private func search(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        poll(timeout, condition) || (waitOutBanner() && poll(min(timeout, 2), condition))
+    }
+
     private func poll(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {

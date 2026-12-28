@@ -59,7 +59,7 @@ def main():
     failures = []
 
     def check(name, passed, detail=""):
-        print(("PASS " if passed else "FAIL ") + name + ("" if passed else "  " + str(detail)[:6000]))
+        print(("PASS " if passed else "FAIL ") + name + ("" if passed else "  " + str(detail)[:6000]), flush=True)
         if not passed:
             failures.append(name)
 
@@ -76,11 +76,10 @@ def main():
         state = Path(ready["observation"]["image"]["path"]).parents[1]
         config = json.loads((state / "config.json").read_text())
         prefix = config["bundle_prefix"]
-        if prefix not in [app["bundle_id"] for app in client.call("wua_apps")["apps"]]:
-            # Xcode installs only the runner; the fixture app stays in the build products until somebody needs it.
-            product = next(state.glob("build/dd/Build/Products/*/IWatchUseHost.app"))
-            command = ["simctl", "install", config["udid"]] if config["simulator"] else ["devicectl", "device", "install", "app", "--device", config["udid"]]
-            subprocess.run(["xcrun", *command, str(product)], check=True, stdout=subprocess.DEVNULL)
+        # Xcode installs only the runner; the fixture app stays in the build products, and the watch may hold an older one.
+        product = next(state.glob("build/dd/Build/Products/*/IWatchUseHost.app"))
+        command = ["simctl", "install", config["udid"]] if config["simulator"] else ["devicectl", "device", "install", "app", "--device", config["udid"]]
+        subprocess.run(["xcrun", *command, str(product)], check=True, stdout=subprocess.DEVNULL)
 
         # An earlier run may have left the list scrolled; every position below assumes the top.
         client.call("wua_open_app", bundle_id=prefix, observe="none")
@@ -242,8 +241,8 @@ def main():
         client.call("wua_scroll_find", selector={"element_id": "fixture.ask"}, direction="down")
         asked = client.call("wua_tap", element_id="fixture.ask")
         covered = client.call("wua_tap", element_id="fixture.ask")
-        answers = [client.call("wua_batch", steps=[{"op": "tap", "args": {"label": "Change"}}, {"op": "wait", "args": {"selector": {"label": "Answer change"}}}]),
-                   client.call("wua_batch", steps=[{"op": "tap", "args": {"element_id": "fixture.ask"}}, {"op": "tap", "args": {"label": "Keep"}}, {"op": "wait", "args": {"selector": {"label": "Answer keep"}}}])]
+        answers = [client.call("wua_batch", steps=[{"op": "tap", "args": {"label": "Change"}}, {"op": "wait", "args": {"selector": {"label": "Ask change"}}}]),
+                   client.call("wua_batch", steps=[{"op": "tap", "args": {"element_id": "fixture.ask"}}, {"op": "tap", "args": {"label": "Keep"}}, {"op": "wait", "args": {"selector": {"label": "Ask keep"}}}])]
         check("alert covers the app and takes the chosen answer",
               find(asked, label="Change") and covered.get("error", {}).get("action_executed") is False and not any("error" in answer for answer in answers),
               [asked, covered, answers])
@@ -252,15 +251,16 @@ def main():
         time.sleep(1)
         prompt = client.call("wua_observe")
         if prompt.get("system_prompt"):  # watchOS asks only once per installation; afterwards the earlier answer comes back at once.
-            behind = client.call("wua_tap", element_id="fixture.answer")
+            behind = client.call("wua_tap", element_id="fixture.ask.system")
             shown = client.call("wua_crown", turns=1)  # "Allow" comes last in every language and may start below the screen.
             answer = next((node["label"] for node in reversed(shown.get("nodes", [])) if node["type"] in ("Button", "Cell") and node.get("label")), "no answer visible")
             client.call("wua_tap", label=answer)
             check("system prompt is readable and left to the caller", behind.get("error", {}).get("code") == "element_not_found" and behind["error"]["observation"].get("system_prompt"), [prompt, behind])
-        settled = client.call("wua_wait", selector={"element_id": "fixture.answer"})
-        check("system prompt is answered", settled.get("found", {}).get("label") in ("Answer allowed", "Answer denied"), settled)
+        settled = client.call("wua_wait", selector={"label": "System allowed"}, timeout_seconds=3)
+        allowed = "error" not in settled
+        check("system prompt is answered", allowed or find(settled, label="System denied"), settled)
 
-        if settled.get("found", {}).get("label") == "Answer allowed":
+        if allowed:
             client.call("wua_scroll_find", selector={"element_id": "fixture.notify"})
             client.call("wua_tap", element_id="fixture.notify", observe="none")
             steps = [client.call("wua_open_app", bundle_id="com.apple.NanoSettings")]

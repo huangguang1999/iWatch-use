@@ -34,6 +34,7 @@ Set `allow_provisioning` only after the user agrees that Xcode may register the 
 - `system_prompt: true`: watchOS is asking for something, such as location or notification access. It covers every app until answered, and the nodes are the prompt's own. Tell the user what it asks, tap the answer they choose (use `wua_scroll_find` if it is off screen), then continue.
 - `waited_for_notification: true`: a notification banner covered the top of the screen; the watch waited until it left. Nothing to do.
 - `foreground_changed`: another app took the screen and nothing was sent. Look at the screenshot and ask the user before dismissing anything; `wua_open_app` returns to the previous app.
+- An orange microphone at the top of the screenshot means the watch is recording. Recording stopped once during tests, so ask the user before you continue, and tell them if the microphone disappears.
 - `swipe_would_tap`: the row fills the line, and watchOS would open it. Do not retry sideways; tap the row or scroll instead.
 - `automation_not_allowed`: the watch showed a passcode prompt that nobody answered. Ask the user to watch for it, then start again.
 - `watch_timeout`: wait about 30 s and observe. If that times out too, `wua_setup` with `stop`, then `wua_ready`.

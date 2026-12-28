@@ -55,16 +55,20 @@ final class RunnerTests: XCTestCase {
                 if mode != "none", let settle = (command["settle"] as? NSNumber)?.doubleValue, settle > 0 {
                     RunLoop.current.run(until: Date().addingTimeInterval(settle))
                 }
-                commands.waitOutBanner()
+                for attempt in 1...2 {
+                    commands.waitOutBanner()
+                    if mode == "tree" || mode == "both" {
+                        let limit = (command["limit"] as? NSNumber)?.intValue ?? 80
+                        do { result.merge(try commands.tree(limit: limit)) { $1 } } catch { result["tree_error"] = "\(error)" }
+                    }
+                    if mode == "screenshot" || mode == "both" {
+                        let shot = XCUIScreen.main.screenshot()
+                        result["png"] = shot.pngRepresentation.base64EncodedString()
+                    }
+                    // A banner that came up while reading would be all there is to see.
+                    if mode == "none" || attempt == 2 || !commands.waitOutBanner() { break }
+                }
                 if commands.waitedForNotification { result["waited_for_notification"] = true }
-                if mode == "tree" || mode == "both" {
-                    let limit = (command["limit"] as? NSNumber)?.intValue ?? 80
-                    do { result.merge(try commands.tree(limit: limit)) { $1 } } catch { result["tree_error"] = "\(error)" }
-                }
-                if mode == "screenshot" || mode == "both" {
-                    let shot = XCUIScreen.main.screenshot()
-                    result["png"] = shot.pngRepresentation.base64EncodedString()
-                }
                 commands.reported = commands.foreground
                 result["foreground"] = commands.reported
                 if commands.systemPrompt { result["system_prompt"] = true }

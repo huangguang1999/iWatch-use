@@ -88,6 +88,7 @@ There is no third-party server and no telemetry. Screenshots and settings stay i
 - **Open apps with `wua_open_app`.** Controls are not readable in an app opened from the app list.
 - **No sideways swipes on full-width rows.** The watch would treat them as taps, so they are refused rather than opening something by accident.
 - **When another app takes the screen**, it stops tapping and shows the agent the new screen first. For an ordinary notification it waits until the banner leaves, which adds about 5 s to that step. Incoming calls and alarms have not been tested specifically.
+- **Do not use it while the watch records something important.** In one test, an app recording in the background stopped partway through; the cause is not known.
 - **Payments, calls, messages, emergency features and permission prompts**: the skill tells the agent to ask you first. Only you enter the passcode.
 
 Verified on one real watch so far: Apple Watch Ultra 2, watchOS 27.2.1, Xcode 27.2. In the simulator it was checked on Ultra 2 and the 40 mm SE 3, in Chinese, English and right-to-left Arabic. The Action button is untested. The runner targets watchOS 10 and later, but other models and versions are untested; reports are welcome. Details are in [VALIDATION.md](VALIDATION.md) (Chinese).

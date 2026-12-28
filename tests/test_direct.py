@@ -348,6 +348,15 @@ class DirectTests(unittest.TestCase):
         self.watch.accept = False
         self.assertTrue(self.call("wua_tap", label="a")["error"]["uncertain"])
 
+    def test_an_idle_watch_gets_a_second_look_but_never_a_second_tap(self):
+        deliver = self.watch.push
+        for name, arguments, calls, failed in (("wua_ready", {}, 2, False), ("wua_tap", {"label": "a"}, 1, True)):
+            with mock.patch.object(direct_device, "runner_hash", return_value=None), \
+                 mock.patch.object(self.watch, "push") as push:
+                push.side_effect = lambda *paths, push=push: push.call_count > 1 and deliver(*paths)
+                result = self.call(name, **arguments)
+            self.assertEqual((push.call_count, "error" in result.get("observation", result)), (calls, failed))
+
     def test_stopped_runner_is_refused_before_delivery(self):
         self.alive.return_value = False
         self.assertEqual(self.call("wua_tap", label="a")["error"]["code"], "not_ready")

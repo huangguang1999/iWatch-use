@@ -12,7 +12,10 @@ struct HostApp: App {
     @State private var slowRuns = 0
     @State private var slowReady = false
     @State private var asking = false
+    // Shown on the buttons themselves: how many rows fit below them depends on the watch.
     @State private var answer = "none"
+    @State private var access = "none"
+    @State private var notifies = false
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -31,20 +34,14 @@ struct HostApp: App {
                         .onLongPressGesture { held += 1 }
                         .accessibilityIdentifier("fixture.held")
                     ForEach(0..<12, id: \.self) { Text("Row \($0)") }
-                    Button("Ask") { asking = true }.accessibilityIdentifier("fixture.ask")
-                    Button("Ask System") {
+                    Button("Ask \(answer)") { asking = true }.accessibilityIdentifier("fixture.ask")
+                    Button("System \(access)") {
                         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
-                            DispatchQueue.main.async { answer = granted ? "allowed" : "denied" }
+                            DispatchQueue.main.async { access = granted ? "allowed" : "denied" }
                         }
                     }.accessibilityIdentifier("fixture.ask.system")
-                    Text("Answer \(answer)").accessibilityIdentifier("fixture.answer")
-                    Button("Notify") {
-                        let content = UNMutableNotificationContent()
-                        content.title = "Fixture notification"
-                        content.body = "Leaves by itself"
-                        // Shown only while another app is in front.
-                        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "fixture", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false)))
-                    }.accessibilityIdentifier("fixture.notify")
+                    // Sent once another app is in front: watchOS shows no banner for the app being used.
+                    Button(notifies ? "Notify later" : "Notify") { notifies = true }.accessibilityIdentifier("fixture.notify")
                     Text(slowReady ? "Slow Ready \(slowRuns)" : "Idle")
                         .accessibilityIdentifier(slowReady ? "fixture.slow.done" : "fixture.slow.idle")
                     Button("Trigger Slow") {
@@ -64,7 +61,16 @@ struct HostApp: App {
                     Button("Change") { answer = "change" }
                 }
                 .navigationTitle("iWatch-use")
-                .onChange(of: phase) { if phase == .active { UNUserNotificationCenter.current().removeAllDeliveredNotifications() } }
+                .onChange(of: phase) {
+                    let center = UNUserNotificationCenter.current()
+                    if phase == .active { center.removeAllDeliveredNotifications() }
+                    guard phase == .background, notifies else { return }
+                    notifies = false
+                    let content = UNMutableNotificationContent()
+                    content.title = "Fixture notification"
+                    content.body = "Leaves by itself"
+                    center.add(UNNotificationRequest(identifier: "fixture", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 2, repeats: false)))
+                }
             }
         }
     }

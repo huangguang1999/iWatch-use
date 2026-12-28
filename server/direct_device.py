@@ -411,7 +411,9 @@ class DirectDevice:
         with tempfile.TemporaryDirectory(dir=str(self.state)) as directory:
             local = Path(directory) / "command.json"
             local.write_text(json.dumps(command, ensure_ascii=False))
-            if not self.channel().push(local, "Documents/in/%s.json" % identifier):
+            # A watch that was idle for a while often misses the first copy. Only looking is harmless to deliver twice.
+            attempts = 2 if command["op"] == "observe" else 1
+            if not any(self.channel().push(local, "Documents/in/%s.json" % identifier) for _ in range(attempts)):
                 raise WatchError("delivery_uncertain", "The command could not be confirmed as delivered. Observe before choosing another action.", uncertain=True, replay_action=False)
         deadline = min(time.monotonic() + timeout, self.deadline - 4)  # Leaves time for the lock check below.
         while time.monotonic() < deadline:
