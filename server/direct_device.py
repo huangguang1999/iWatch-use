@@ -26,6 +26,7 @@ HINTS = (
     (r"Unlock .* to Continue|device is locked|passcode protected", "watch_locked", "Wear the watch and unlock it; the runner waits for this."),
     (r"Developer Mode (is )?(disabled|not enabled)", "developer_mode_off", "On the watch enable Settings > Privacy & Security > Developer Mode, then restart it."),
     (r"Timed out while enabling automation mode|not authorized for performing UI testing", "automation_not_allowed", "watchOS showed a passcode prompt to allow UI automation and nobody answered within about a minute, even though the watch is unlocked. Ask the user to watch the screen and enter it themselves, then start again."),
+    (r"may no longer be paired with this machine", "pairing_lost", "This Mac's pairing with the watch is no longer valid. Pair it again: open Device Hub from Xcode, click +, choose Pair Nearby Device and confirm on the watch."),
     (r"cannot be registered to your development team|Failed Registering Bundle Identifier", "bundle_id_taken", "Another team already owns this bundle ID. Configure again with a bundle_prefix of your own, such as com.yourname.iwatch-use."),
     (r"No profiles for|requires a (development team|provisioning profile)|No Accounts?( for Team|:)|No signing certificate|no devices from which to generate|doesn.t include the currently selected device", "signing_failed", "No local signing profile fits. Sign in to Xcode with this team; if the user agrees to register the watch and App IDs in the developer account, configure again with allow_provisioning=true."),
     (r"errSecInternalComponent|User interaction is not allowed", "keychain_locked", "macOS refused access to the signing key. Unlock the login keychain, allow codesign when asked, then start again."),
@@ -61,7 +62,7 @@ def list_watches(runner=run):
     for device in devices:
         hardware, info, link = (device.get(key) or {} for key in ("hardwareProperties", "deviceProperties", "connectionProperties"))
         if hardware.get("platform") == "watchOS" and hardware.get("udid"):
-            result.append({"udid": hardware["udid"], "name": info.get("name"), "model": hardware.get("marketingName"),
+            result.append({"udid": hardware["udid"], "name": info.get("name"), "model": hardware.get("marketingName") or hardware.get("productType"),
                            "os": info.get("osVersionNumber"), "simulator": hardware.get("reality") == "simulated",
                            "developer_mode": info.get("developerModeStatus"), "paired": link.get("pairingState") == "paired",
                            "state": info.get("bootState")})
@@ -87,7 +88,7 @@ class SimulatorChannel:
     """The simulator's container is a local directory; each start may move it."""
 
     def __init__(self, udid, container, runner=run):
-        self.udid, self.container, self.root, self.runner = udid, container, None, runner
+        self.udid, self.container, self.root, self.runner, self.problem = udid, container, None, runner, None
 
     def _path(self, remote):
         if self.root is None or not self.root.is_dir():
@@ -154,7 +155,7 @@ class DeviceChannel:
     """Physical watch: files travel over Apple's CoreDevice tunnel."""
 
     def __init__(self, udid, container, runner=run):
-        self.udid, self.container, self.runner = udid, container, runner
+        self.udid, self.container, self.runner, self.problem = udid, container, runner, None
 
     def _copy(self, direction, source, destination):
         code, _, _ = self.runner(["xcrun", "devicectl", "device", "copy", direction, "--device", self.udid,
@@ -173,7 +174,8 @@ class DeviceChannel:
 
     def locked(self):
         with tempfile.NamedTemporaryFile(suffix=".json") as report:
-            self.runner(["xcrun", "devicectl", "device", "info", "lockState", "--device", self.udid, "--timeout", "20", "-q", "--json-output", report.name], 25)
+            code, _, err = self.runner(["xcrun", "devicectl", "device", "info", "lockState", "--device", self.udid, "--timeout", "20", "-q", "--json-output", report.name], 25)
+            self.problem = diagnose(err) if code else None
             try:
                 return json.loads(Path(report.name).read_text())["result"]["passcodeRequired"] is True
             except (OSError, ValueError, KeyError, TypeError):
@@ -364,6 +366,9 @@ class DirectDevice:
                     reject(problem["code"], problem["hint"])
                 if self.channel().locked():
                     reject("watch_locked", LOCKED)
+                problem = self.channel().problem
+                if problem and problem["code"] == "pairing_lost":  # Other link problems may pass while the watch wakes up.
+                    reject(problem["code"], problem["hint"])
                 identifier = uuid.uuid4().hex
                 with open(self.log, "w") as log:
                     child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), str(self.state.parent), identifier],

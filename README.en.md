@@ -105,6 +105,7 @@ Verified on one real watch so far: Apple Watch Ultra 2, watchOS 27.2.1, Xcode 27
 | `bundle_id_taken` | Choose your own `bundle_prefix`, such as `com.yourname.iwatch-use` |
 | `watchos_support_missing` | Run `xcodebuild -downloadPlatform watchOS`, a download of several GB |
 | `watch_unreachable` | Unlock the watch and keep it near the Mac on the same Wi-Fi; turn off a VPN or proxy and try again |
+| `pairing_lost` | This Mac's pairing with the watch is no longer valid; pair it again in Device Hub |
 | `automation_not_allowed` | Nobody answered the passcode prompt on the watch; start again |
 
 **Using it off the wrist.** Turn off Wrist Detection in the watch's Settings › Passcode. Heart rate, sleep and fall detection stop working and the watch no longer locks itself, so turn it back on afterwards.

@@ -105,6 +105,7 @@ Claude Code / Codex ──MCP──▶ Mac 上的 Python 服务 ──Wi-Fi─�
 | `bundle_id_taken` | 换一个自己的 `bundle_prefix`，例如 `com.你的名字.iwatch-use` |
 | `watchos_support_missing` | 运行 `xcodebuild -downloadPlatform watchOS`，要下载几 GB |
 | `watch_unreachable` | 手表解锁并靠近 Mac，连同一个 Wi-Fi；开着 VPN 或代理时先关掉再试 |
+| `pairing_lost` | 这台 Mac 和手表的配对已经失效，在 Device Hub 里重新配对一次 |
 | `automation_not_allowed` | 手表上的密码提示没有人输入，重新启动一次 |
 
 **不想戴着手表用。** 可以在手表「设置 › 密码」里关闭「手腕检测」。代价是心率、睡眠、摔倒检测等功能会停用，手表也不再自动锁定，用完请重新打开。

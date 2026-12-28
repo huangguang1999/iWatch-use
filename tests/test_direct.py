@@ -68,6 +68,8 @@ SIMCTL_APPS_PLIST = """{
 class FakeWatch:
     """In-memory mailbox: records every delivered command and answers with `reply`."""
 
+    problem = None
+
     def __init__(self, reply=None):
         self.reply, self.commands, self.files, self.accept, self.is_locked = reply, [], {}, True, False
         self.installed = [{"name": "Alarms", "bundle_id": "com.apple.NanoAlarm"},
@@ -505,6 +507,14 @@ class ProcessTests(unittest.TestCase):
         with mock.patch.object(direct_device, "run", return_value=(1, "", error)), self.assertRaises(WatchError) as caught:
             self.device.start()
         self.assertEqual(caught.exception.data["code"], "xcode_missing")
+        self.assertEqual(self.device._read("session.json"), {})
+
+    def test_a_lost_pairing_is_named_before_anything_starts(self):
+        error = "ERROR: A connection to this device could not be established.\nFailed to authenticate with the device over Bluetooth. The device may no longer be paired with this machine."
+        self.device._channel = DeviceChannel("W", "c", lambda command, timeout: (1, "", error))
+        with self.assertRaises(WatchError) as caught:
+            self.device.start()
+        self.assertEqual(caught.exception.data["code"], "pairing_lost")
         self.assertEqual(self.device._read("session.json"), {})
 
     def test_stop_ends_a_build_and_a_deaf_runner(self):
