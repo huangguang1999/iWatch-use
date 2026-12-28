@@ -20,64 +20,72 @@ final class RunnerTests: XCTestCase {
         let size = XCUIApplication(bundleIdentifier: Commands.watchFace).frame.size
         try mailbox.write(["session": environment["IWU_SESSION"] ?? "", "screen": ["width": size.width, "height": size.height]], to: "ready.json")
 
-        var lastCommand = Date()
-        while Date() < deadline {
-            guard let (id, command) = mailbox.next() else {
-                // Look often while in use, rarely when idle, to spare the battery.
-                RunLoop.current.run(until: Date().addingTimeInterval(Date().timeIntervalSince(lastCommand) < 60 ? 0.03 : 0.3))
-                continue
+        var lastCommand = Date(), running = true
+        while running, Date() < deadline {
+            // Without a pool, every screenshot and snapshot stays in memory until the test ends.
+            try autoreleasepool {
+                guard let (id, command) = mailbox.next() else {
+                    // Look often while in use, rarely when idle, to spare the battery.
+                    RunLoop.current.run(until: Date().addingTimeInterval(Date().timeIntervalSince(lastCommand) < 60 ? 0.03 : 0.3))
+                    return
+                }
+                try answer(id, command, commands, mailbox)
+                lastCommand = Date()
+                running = command["op"] as? String != "quit"
             }
-            defer { lastCommand = Date() }
-            let op = command["op"] as? String ?? ""
-            let started = Date()
-            var result: [String: Any] = ["id": id, "op": op]
-            issues = []
-            capturing = true
-            defer { capturing = false }
-            if op != "quit" {
-                do {
-                    let out = try commands.execute(op, command) { [unowned self] in
-                        if !self.issues.isEmpty {
-                            let message = self.issues.joined(separator: "; ")
-                            self.issues.removeAll()
-                            throw CommandError(code: "xctest_issue", message: message, executed: true)
-                        }
-                    }
-                    result.merge(out) { $1 }
-                } catch let error as CommandError {
-                    result["error"] = error.dictionary
-                } catch {
-                    result["error"] = ["code": "runner_error", "message": "\(error)", "action_executed": true]
-                }
-                result["action_ms"] = Int(Date().timeIntervalSince(started) * 1000)
-                issues = []
-                let mode = command["observe"] as? String ?? "none"
-                if mode != "none", let settle = (command["settle"] as? NSNumber)?.doubleValue, settle > 0 {
-                    RunLoop.current.run(until: Date().addingTimeInterval(settle))
-                }
-                for attempt in 1...2 {
-                    commands.waitOutBanner()
-                    if mode == "tree" || mode == "both" {
-                        let limit = (command["limit"] as? NSNumber)?.intValue ?? 80
-                        do { result.merge(try commands.tree(limit: limit)) { $1 } } catch { result["tree_error"] = "\(error)" }
-                    }
-                    if mode == "screenshot" || mode == "both" {
-                        let shot = XCUIScreen.main.screenshot()
-                        result["png"] = shot.pngRepresentation.base64EncodedString()
-                    }
-                    // A banner that came up while reading would be all there is to see.
-                    if mode == "none" || attempt == 2 || !commands.waitOutBanner() { break }
-                }
-                if commands.waitedForNotification { result["waited_for_notification"] = true }
-                commands.reported = commands.foreground
-                result["foreground"] = commands.reported
-                if commands.systemPrompt { result["system_prompt"] = true }
-            }
-            capturing = false
-            result["total_ms"] = Int(Date().timeIntervalSince(started) * 1000)
-            try mailbox.write(result, to: "out/\(id).json")
-            if op == "quit" { return }
-            mailbox.pruneResults()
         }
+    }
+
+    @MainActor
+    private func answer(_ id: String, _ command: [String: Any], _ commands: Commands, _ mailbox: Mailbox) throws {
+        let op = command["op"] as? String ?? ""
+        let started = Date()
+        var result: [String: Any] = ["id": id, "op": op]
+        issues = []
+        capturing = true
+        defer { capturing = false }
+        if op != "quit" {
+            do {
+                let out = try commands.execute(op, command) { [unowned self] in
+                    if !self.issues.isEmpty {
+                        let message = self.issues.joined(separator: "; ")
+                        self.issues.removeAll()
+                        throw CommandError(code: "xctest_issue", message: message, executed: true)
+                    }
+                }
+                result.merge(out) { $1 }
+            } catch let error as CommandError {
+                result["error"] = error.dictionary
+            } catch {
+                result["error"] = ["code": "runner_error", "message": "\(error)", "action_executed": true]
+            }
+            result["action_ms"] = Int(Date().timeIntervalSince(started) * 1000)
+            issues = []
+            let mode = command["observe"] as? String ?? "none"
+            if mode != "none", let settle = (command["settle"] as? NSNumber)?.doubleValue, settle > 0 {
+                RunLoop.current.run(until: Date().addingTimeInterval(settle))
+            }
+            for attempt in 1...2 {
+                commands.waitOutBanner()
+                if mode == "tree" || mode == "both" {
+                    let limit = (command["limit"] as? NSNumber)?.intValue ?? 80
+                    do { result.merge(try commands.tree(limit: limit)) { $1 } } catch { result["tree_error"] = "\(error)" }
+                }
+                if mode == "screenshot" || mode == "both" {
+                    let shot = XCUIScreen.main.screenshot()
+                    result["png"] = shot.pngRepresentation.base64EncodedString()
+                }
+                // A banner that came up while reading would be all there is to see.
+                if mode == "none" || attempt == 2 || !commands.waitOutBanner() { break }
+            }
+            if commands.waitedForNotification { result["waited_for_notification"] = true }
+            commands.reported = commands.foreground
+            result["foreground"] = commands.reported
+            if commands.systemPrompt { result["system_prompt"] = true }
+        }
+        capturing = false
+        result["total_ms"] = Int(Date().timeIntervalSince(started) * 1000)
+        try mailbox.write(result, to: "out/\(id).json")
+        mailbox.pruneResults()
     }
 }
