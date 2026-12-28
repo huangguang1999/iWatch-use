@@ -2,24 +2,26 @@ name: Check
 on: [push, pull_request]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  # One job on purpose: GitHub cancels a job that waits too long for a macOS machine, and three jobs need three.
   check:
     runs-on: macos-latest
-    strategy:
-      matrix:
-        python: ["3.9", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python }}
-      - run: python3 -m unittest discover -s tests
-      - run: python3 scripts/check.py
-  runner:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: xcodebuild -version
-      - run: >
-          xcodebuild build-for-testing -quiet -project runner/IWatchUse.xcodeproj -scheme IWatchUseRunner
+          python-version: "3.9"
+      - name: Tests on Python 3.9
+        run: python3 --version && python3 -m unittest discover -s tests && python3 scripts/check.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Tests on Python 3.13
+        run: python3 --version && python3 -m unittest discover -s tests && python3 scripts/check.py
+      - name: Build the runner
+        run: >
+          xcodebuild -version && xcodebuild build-for-testing -quiet -project runner/IWatchUse.xcodeproj -scheme IWatchUseRunner
           -destination "generic/platform=watchOS Simulator" -derivedDataPath build CODE_SIGNING_ALLOWED=NO
