@@ -35,7 +35,8 @@ struct HostApp: App {
                         .accessibilityIdentifier("fixture.held")
                     ForEach(0..<12, id: \.self) { Text("Row \($0)") }
                     NavigationLink("Pages") {
-                        TabView { ForEach(1..<4) { Text("Page \($0)") } }.tabViewStyle(.page)
+                        // The spinner never rests, and XCTest would wait for it around every event.
+                        TabView { ForEach(1..<4) { page in VStack { Text("Page \(page)"); ProgressView() } } }.tabViewStyle(.page)
                     }.accessibilityIdentifier("fixture.pages")
                     Button("Ask \(answer)") { asking = true }.accessibilityIdentifier("fixture.ask")
                     // Asks after the tap has been reported, so the next step is the first to meet the prompt.

@@ -76,13 +76,13 @@ python3 scripts/install.py
 Claude Code / Codex ──MCP──▶ Mac 上的 Python 服务 ──Wi-Fi──▶ 手表上的执行程序（XCUITest）
 ```
 
-执行程序用的是苹果自带的界面测试框架 XCUITest，所以能读到控件的名字和位置，而不只是截图。watchOS 真机不允许 App 监听网络端口（[TN3135](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos)），所以命令和结果以小文件的形式，由 Xcode 自带的 `devicectl` 传送。
+执行程序用的是苹果自带的界面测试框架 XCUITest，所以能读到控件的名字和位置，而不只是截图。watchOS 真机不允许 App 监听网络端口（[TN3135](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos)），所以命令以小文件的形式由 Xcode 自带的 `devicectl` 送到手表，结果经 Xcode 的测试日志实时传回。
 
 没有第三方服务器，也不收集使用数据。截图和配置保存在 `~/.local/share/iwatch-use/`。你用的 AI 助手会看到手表截图，请按它的隐私政策判断哪些画面适合让它看。
 
 ## 限制
 
-- **比手指慢。** 在真机上，一次点击约 2 到 5 秒，转表冠约 8 秒，输入一段文字约 12 秒。已知的连续步骤用 `wua_batch` 合并会更快。Wi-Fi 不好或手腕放下时会慢很多。
+- **比手指慢。** 在真机上，一次点击约 3 到 6 秒，转表冠约 5 秒，输入几个字约 8 秒。已知的连续步骤用 `wua_batch` 合并会更快。Wi-Fi 不好或手腕放下时会慢很多；连接停滞二三十秒时，执行程序会退出，助手需要重新启动它，约 20 秒。
 - **手表要解锁。** 摘下手表后会自动锁定，这时只能看，不能打开 App。
 - **表盘上读不到控件**，只能看截图点坐标。
 - **有些 App 需要用 `wua_open_app` 打开**，从 App 列表点开的读不到控件。
@@ -115,9 +115,11 @@ Claude Code / Codex ──MCP──▶ Mac 上的 Python 服务 ──Wi-Fi─�
 ## 参与开发
 
 ```sh
-python3 -m unittest discover -s tests
-python3 scripts/check.py
-python3 scripts/e2e_direct.py  # 在已配置的手表或模拟器上跑完整检查
+pip install hypothesis z3-solver
+python3 -m unittest             # 用随机输入检查每条规则
+python3 tests/bugs.py           # 把修过的缺陷逐个放回去，确认都会被发现
+python3 tests/proofs/prove.py   # 证明滑动、点击、执行顺序和时限的规则
+python3 tests/e2e.py            # 在已配置的手表或模拟器上随机操作测试 App
 ```
 
 改代码前请先读 [AGENTS.md](AGENTS.md)。早期还做过一个经 iPhone 的「Apple Watch 镜像」操作手表的原型，没有在真机上验收，代码留在 [`mirroring-prototype`](https://github.com/huangguang1999/iWatch-use/tree/mirroring-prototype) 分支。

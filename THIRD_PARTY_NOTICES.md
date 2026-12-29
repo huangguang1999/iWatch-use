@@ -1,11 +1,10 @@
 # Third-party notices
 
-iWatch-use has no runtime dependencies. Its Xcode project is generated with XcodeGen
-(https://github.com/yonaskolb/XcodeGen), which is not included.
+iWatch-use has no runtime dependencies. Its tests use Hypothesis, Z3 and TLA+, which are not included.
 
 ## agent-device
 
-The idle-wait skip in `runner/Runner/Commands.swift` (`fast`) follows the approach of
+The idle-wait skip in `runner/Runner/Watch.swift` (`fast`) follows the approach of
 callstack/agent-device (https://github.com/callstack/agent-device), under the MIT License:
 
 Copyright (c) 2026 Callstack

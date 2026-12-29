@@ -1,402 +1,45 @@
 // !$*UTF8*$!
 {
 	archiveVersion = 1;
-	classes = {
-	};
 	objectVersion = 77;
+	rootObject = A00000000000000000000000;
 	objects = {
-
-/* Begin PBXBuildFile section */
-		317EA699447E654F0978DCD6 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADDE48A152604F2B3DA2287D /* RunnerTests.swift */; };
-		33C3E436A713180B644440D8 /* Mailbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CB611D50485ABAF42C2756A /* Mailbox.swift */; };
-		FB412C75318604D58DC6C717 /* HostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ECA53D354020A9163EB0D1A /* HostApp.swift */; };
-		FC3E38DFE74E2B4445D692C6 /* Commands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50C73F13050476C00A24901C /* Commands.swift */; };
-/* End PBXBuildFile section */
-
-/* Begin PBXContainerItemProxy section */
-		C4AE1E37512017804E707A4D /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = D4288F091960345CD71E1E0F /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 8B41C073A6143778CFDCA032;
-			remoteInfo = IWatchUseHost;
-		};
-/* End PBXContainerItemProxy section */
-
-/* Begin PBXFileReference section */
-		0CB611D50485ABAF42C2756A /* Mailbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mailbox.swift; sourceTree = "<group>"; };
-		0ECA53D354020A9163EB0D1A /* HostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostApp.swift; sourceTree = "<group>"; };
-		50C73F13050476C00A24901C /* Commands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Commands.swift; sourceTree = "<group>"; };
-		9A6685E3D52D178CFE8118F5 /* IWatchUseRunner.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = IWatchUseRunner.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		ADDE48A152604F2B3DA2287D /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
-		B07005FCFE077302E55C31A1 /* IWatchUseHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = IWatchUseHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
-/* End PBXFileReference section */
-
-/* Begin PBXGroup section */
-		04E3C97D693884E1823441E9 = {
-			isa = PBXGroup;
-			children = (
-				97B1232BFF0B022D3A34C871 /* Host */,
-				19400C9DAE78A8EEAA3E31AE /* Runner */,
-				7978B8E8364B230B83D333CA /* Products */,
-			);
-			sourceTree = "<group>";
-		};
-		19400C9DAE78A8EEAA3E31AE /* Runner */ = {
-			isa = PBXGroup;
-			children = (
-				50C73F13050476C00A24901C /* Commands.swift */,
-				0CB611D50485ABAF42C2756A /* Mailbox.swift */,
-				ADDE48A152604F2B3DA2287D /* RunnerTests.swift */,
-			);
-			path = Runner;
-			sourceTree = "<group>";
-		};
-		7978B8E8364B230B83D333CA /* Products */ = {
-			isa = PBXGroup;
-			children = (
-				B07005FCFE077302E55C31A1 /* IWatchUseHost.app */,
-				9A6685E3D52D178CFE8118F5 /* IWatchUseRunner.xctest */,
-			);
-			name = Products;
-			sourceTree = "<group>";
-		};
-		97B1232BFF0B022D3A34C871 /* Host */ = {
-			isa = PBXGroup;
-			children = (
-				0ECA53D354020A9163EB0D1A /* HostApp.swift */,
-			);
-			path = Host;
-			sourceTree = "<group>";
-		};
-/* End PBXGroup section */
-
-/* Begin PBXNativeTarget section */
-		8B41C073A6143778CFDCA032 /* IWatchUseHost */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 4F67FB709A0C41FAAAC305C9 /* Build configuration list for PBXNativeTarget "IWatchUseHost" */;
-			buildPhases = (
-				66B1D9286346F4032A3671FF /* Sources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = IWatchUseHost;
-			packageProductDependencies = (
-			);
-			productName = IWatchUseHost;
-			productReference = B07005FCFE077302E55C31A1 /* IWatchUseHost.app */;
-			productType = "com.apple.product-type.application";
-		};
-		D6E1CBC10ABB6A65C9488353 /* IWatchUseRunner */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 27548EB00042B6AF604582DB /* Build configuration list for PBXNativeTarget "IWatchUseRunner" */;
-			buildPhases = (
-				C7B08BA676B9E92B40F11C8E /* Sources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				81FE81B90C1EDF006B816E99 /* PBXTargetDependency */,
-			);
-			name = IWatchUseRunner;
-			packageProductDependencies = (
-			);
-			productName = IWatchUseRunner;
-			productReference = 9A6685E3D52D178CFE8118F5 /* IWatchUseRunner.xctest */;
-			productType = "com.apple.product-type.bundle.ui-testing";
-		};
-/* End PBXNativeTarget section */
-
-/* Begin PBXProject section */
-		D4288F091960345CD71E1E0F /* Project object */ = {
-			isa = PBXProject;
-			attributes = {
-				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1600;
-				TargetAttributes = {
-					8B41C073A6143778CFDCA032 = {
-						ProvisioningStyle = Automatic;
-					};
-					D6E1CBC10ABB6A65C9488353 = {
-						ProvisioningStyle = Automatic;
-						TestTargetID = 8B41C073A6143778CFDCA032;
-					};
-				};
-			};
-			buildConfigurationList = 0C894497714AA1DE8EDE523E /* Build configuration list for PBXProject "IWatchUse" */;
-			developmentRegion = en;
-			hasScannedForEncodings = 0;
-			knownRegions = (
-				Base,
-				en,
-			);
-			mainGroup = 04E3C97D693884E1823441E9;
-			minimizedProjectReferenceProxies = 1;
-			preferredProjectObjectVersion = 77;
-			productRefGroup = 7978B8E8364B230B83D333CA /* Products */;
-			projectDirPath = "";
-			projectRoot = "";
-			targets = (
-				8B41C073A6143778CFDCA032 /* IWatchUseHost */,
-				D6E1CBC10ABB6A65C9488353 /* IWatchUseRunner */,
-			);
-		};
-/* End PBXProject section */
-
-/* Begin PBXSourcesBuildPhase section */
-		66B1D9286346F4032A3671FF /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				FB412C75318604D58DC6C717 /* HostApp.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		C7B08BA676B9E92B40F11C8E /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				FC3E38DFE74E2B4445D692C6 /* Commands.swift in Sources */,
-				33C3E436A713180B644440D8 /* Mailbox.swift in Sources */,
-				317EA699447E654F0978DCD6 /* RunnerTests.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXSourcesBuildPhase section */
-
-/* Begin PBXTargetDependency section */
-		81FE81B90C1EDF006B816E99 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 8B41C073A6143778CFDCA032 /* IWatchUseHost */;
-			targetProxy = C4AE1E37512017804E707A4D /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
-
-/* Begin XCBuildConfiguration section */
-		0B3B12ABE1F42A5CFB44BFF9 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = "$(IWU_BUNDLE_PREFIX).runner";
-				SDKROOT = watchos;
-				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = 4;
-				TEST_TARGET_NAME = IWatchUseHost;
-			};
-			name = Release;
-		};
-		0B467F405135CC868EFE8DC2 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ANALYZER_NONNULL = YES;
-				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
-				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
-				CLANG_CXX_LIBRARY = "libc++";
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
-				CLANG_WARN_BOOL_CONVERSION = YES;
-				CLANG_WARN_COMMA = YES;
-				CLANG_WARN_CONSTANT_CONVERSION = YES;
-				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
-				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
-				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
-				CLANG_WARN_EMPTY_BODY = YES;
-				CLANG_WARN_ENUM_CONVERSION = YES;
-				CLANG_WARN_INFINITE_RECURSION = YES;
-				CLANG_WARN_INT_CONVERSION = YES;
-				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
-				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
-				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
-				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
-				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
-				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
-				CLANG_WARN_STRICT_PROTOTYPES = YES;
-				CLANG_WARN_SUSPICIOUS_MOVE = YES;
-				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
-				CLANG_WARN_UNREACHABLE_CODE = YES;
-				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
-				CODE_SIGN_STYLE = Automatic;
-				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
-				DEBUG_INFORMATION_FORMAT = dwarf;
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				ENABLE_TESTABILITY = YES;
-				GCC_C_LANGUAGE_STANDARD = gnu11;
-				GCC_DYNAMIC_NO_PIC = NO;
-				GCC_NO_COMMON_BLOCKS = YES;
-				GCC_OPTIMIZATION_LEVEL = 0;
-				GCC_PREPROCESSOR_DEFINITIONS = (
-					"$(inherited)",
-					"DEBUG=1",
-				);
-				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
-				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
-				GCC_WARN_UNDECLARED_SELECTOR = YES;
-				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
-				GCC_WARN_UNUSED_FUNCTION = YES;
-				GCC_WARN_UNUSED_VARIABLE = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				IWU_BUNDLE_PREFIX = "local.iwatch-use";
-				MARKETING_VERSION = 0.3.1;
-				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
-				MTL_FAST_MATH = YES;
-				ONLY_ACTIVE_ARCH = YES;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = watchos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.0;
-				WATCHOS_DEPLOYMENT_TARGET = 10.0;
-			};
-			name = Debug;
-		};
-		2BDBBF2D1F34A389D1102203 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				INFOPLIST_KEY_CFBundleDisplayName = "iWatch-use";
-				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKWatchOnly = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(IWU_BUNDLE_PREFIX)";
-				SDKROOT = watchos;
-				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = 4;
-			};
-			name = Release;
-		};
-		B87C59C478A1B5E8512FC747 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				CLANG_ANALYZER_NONNULL = YES;
-				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
-				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
-				CLANG_CXX_LIBRARY = "libc++";
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				CLANG_ENABLE_OBJC_WEAK = YES;
-				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
-				CLANG_WARN_BOOL_CONVERSION = YES;
-				CLANG_WARN_COMMA = YES;
-				CLANG_WARN_CONSTANT_CONVERSION = YES;
-				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
-				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
-				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
-				CLANG_WARN_EMPTY_BODY = YES;
-				CLANG_WARN_ENUM_CONVERSION = YES;
-				CLANG_WARN_INFINITE_RECURSION = YES;
-				CLANG_WARN_INT_CONVERSION = YES;
-				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
-				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
-				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
-				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
-				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
-				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
-				CLANG_WARN_STRICT_PROTOTYPES = YES;
-				CLANG_WARN_SUSPICIOUS_MOVE = YES;
-				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
-				CLANG_WARN_UNREACHABLE_CODE = YES;
-				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
-				CODE_SIGN_STYLE = Automatic;
-				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
-				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				ENABLE_NS_ASSERTIONS = NO;
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				GCC_C_LANGUAGE_STANDARD = gnu11;
-				GCC_NO_COMMON_BLOCKS = YES;
-				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
-				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
-				GCC_WARN_UNDECLARED_SELECTOR = YES;
-				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
-				GCC_WARN_UNUSED_FUNCTION = YES;
-				GCC_WARN_UNUSED_VARIABLE = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				IWU_BUNDLE_PREFIX = "local.iwatch-use";
-				MARKETING_VERSION = 0.3.1;
-				MTL_ENABLE_DEBUG_INFO = NO;
-				MTL_FAST_MATH = YES;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = watchos;
-				SWIFT_COMPILATION_MODE = wholemodule;
-				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_VERSION = 5.0;
-				WATCHOS_DEPLOYMENT_TARGET = 10.0;
-			};
-			name = Release;
-		};
-		BF90EC2341BF491670F994E4 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				PRODUCT_BUNDLE_IDENTIFIER = "$(IWU_BUNDLE_PREFIX).runner";
-				SDKROOT = watchos;
-				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = 4;
-				TEST_TARGET_NAME = IWatchUseHost;
-			};
-			name = Debug;
-		};
-		C14434A15490592C91BFE0FF /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				INFOPLIST_KEY_CFBundleDisplayName = "iWatch-use";
-				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKWatchOnly = YES;
-				PRODUCT_BUNDLE_IDENTIFIER = "$(IWU_BUNDLE_PREFIX)";
-				SDKROOT = watchos;
-				SKIP_INSTALL = YES;
-				TARGETED_DEVICE_FAMILY = 4;
-			};
-			name = Debug;
-		};
-/* End XCBuildConfiguration section */
-
-/* Begin XCConfigurationList section */
-		0C894497714AA1DE8EDE523E /* Build configuration list for PBXProject "IWatchUse" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				0B467F405135CC868EFE8DC2 /* Debug */,
-				B87C59C478A1B5E8512FC747 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
-		};
-		27548EB00042B6AF604582DB /* Build configuration list for PBXNativeTarget "IWatchUseRunner" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				BF90EC2341BF491670F994E4 /* Debug */,
-				0B3B12ABE1F42A5CFB44BFF9 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
-		};
-		4F67FB709A0C41FAAAC305C9 /* Build configuration list for PBXNativeTarget "IWatchUseHost" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				C14434A15490592C91BFE0FF /* Debug */,
-				2BDBBF2D1F34A389D1102203 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
-		};
-/* End XCConfigurationList section */
+		A00000000000000000000000 = {isa = PBXProject; buildConfigurationList = A00000000000000000000001; mainGroup = A00000000000000000000003; attributes = {TargetAttributes = {C00000000000000000000000 = {TestTargetID = B00000000000000000000000; }; }; }; targets = (B00000000000000000000000, C00000000000000000000000); };
+		A00000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000002); };
+		A00000000000000000000002 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			ALWAYS_SEARCH_USER_PATHS = NO;
+			CODE_SIGN_STYLE = Automatic;
+			ENABLE_TESTABILITY = YES;
+			GENERATE_INFOPLIST_FILE = YES;
+			IWU_BUNDLE_PREFIX = "local.iwatch-use";
+			ONLY_ACTIVE_ARCH = YES;
+			PRODUCT_NAME = "$(TARGET_NAME)";
+			SDKROOT = watchos;
+			SWIFT_VERSION = 5.0;
+			TARGETED_DEVICE_FAMILY = 4;
+			WATCHOS_DEPLOYMENT_TARGET = 10.0;
+		}; };
+		A00000000000000000000003 = {isa = PBXGroup; children = (B00000000000000000000003, C00000000000000000000003); sourceTree = "<group>"; };
+		B00000000000000000000000 = {isa = PBXNativeTarget; name = IWatchUseHost; productType = "com.apple.product-type.application"; productReference = B00000000000000000000005; buildConfigurationList = B00000000000000000000001; buildPhases = (B00000000000000000000004); fileSystemSynchronizedGroups = (B00000000000000000000003); };
+		B00000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000002); };
+		B00000000000000000000002 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			INFOPLIST_KEY_CFBundleDisplayName = "iWatch-use";
+			INFOPLIST_KEY_WKApplication = YES;
+			INFOPLIST_KEY_WKWatchOnly = YES;
+			PRODUCT_BUNDLE_IDENTIFIER = "$(IWU_BUNDLE_PREFIX)";
+		}; };
+		B00000000000000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = Host; sourceTree = "<group>"; };
+		B00000000000000000000004 = {isa = PBXSourcesBuildPhase; files = (); };
+		B00000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = IWatchUseHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C00000000000000000000000 = {isa = PBXNativeTarget; name = IWatchUseRunner; productType = "com.apple.product-type.bundle.ui-testing"; productReference = C00000000000000000000006; buildConfigurationList = C00000000000000000000001; buildPhases = (C00000000000000000000004); dependencies = (C00000000000000000000005); fileSystemSynchronizedGroups = (C00000000000000000000003); };
+		C00000000000000000000001 = {isa = XCConfigurationList; buildConfigurations = (C00000000000000000000002); };
+		C00000000000000000000002 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+			PRODUCT_BUNDLE_IDENTIFIER = "$(IWU_BUNDLE_PREFIX).runner";
+			TEST_TARGET_NAME = IWatchUseHost;
+		}; };
+		C00000000000000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; path = Runner; sourceTree = "<group>"; };
+		C00000000000000000000004 = {isa = PBXSourcesBuildPhase; files = (); };
+		C00000000000000000000005 = {isa = PBXTargetDependency; target = B00000000000000000000000; };
+		C00000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = IWatchUseRunner.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 	};
-	rootObject = D4288F091960345CD71E1E0F /* Project object */;
 }

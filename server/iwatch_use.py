@@ -9,8 +9,9 @@ import sys
 import time
 import uuid
 
+import direct_device
 from direct_device import DirectDevice, list_teams, list_watches
-from errors import WatchError, reject
+from errors import reject
 import mcp_stdio as mcp
 
 S, O = mcp.string_schema, mcp.object_schema
@@ -100,7 +101,7 @@ DESCRIPTIONS = {
     "wua_scroll_find": "Swipe on the watch until a unique unobstructed element matching selector appears, or report reached_end / max_swipes exhaustion.",
     "wua_wait": "Poll on the watch until an element matching selector appears within timeout_seconds.",
     "wua_back": "Press the navigation back button in any language. Refused when the screen has none.",
-    "wua_crown": "Rotate the Digital Crown, e.g. to change a value or zoom. Takes about 6 s inside Apple's API; use wua_swipe for plain scrolling.",
+    "wua_crown": "Rotate the Digital Crown, e.g. to change a value or zoom. The next action may have to wait up to 5 s for the system; use wua_swipe for plain scrolling.",
     "wua_press_button": "Press the Digital Crown or the Ultra Action button. The Action button may start a workout or dive.",
     "wua_type_text": "Type into the open input sheet and confirm it. Tap the text field first; set verify=true to check sheet text before confirming.",
     "wua_double_tap_gesture": "Perform the pinch Double Tap hand gesture, which triggers the current screen's primary action. The returned screen can lag; observe once more before judging.",
@@ -129,28 +130,15 @@ def has_interface(bundle_id):
     return bundle_id not in NO_INTERFACE and not bundle_id.endswith(".xctrunner")
 
 
-def check_selector(selector, path="selector"):
-    if not any(key in selector for key in SELECTOR_FILTERS):
-        reject("invalid_argument", path + " needs label, label_contains, element_id or type.")
-
-
 def prepare_action(op, arguments):
-    command = {key: value for key, value in arguments.items() if key not in ("observe", "mode")}
-    command["op"] = op
-    if op in ("tap", "long_press"):
-        has_xy = "x" in command or "y" in command
-        has_sel = any(key in command for key in SELECTOR_FIELDS)
-        if has_xy and has_sel:
-            reject("invalid_argument", "Give either selector fields or both x and y, not both.")
-        if has_xy:
-            if ("x" in command) != ("y" in command):
-                reject("invalid_argument", "Point target needs both x and y.")
-        else:
-            check_selector(command, "target")
-    if "selector" in command:
-        check_selector(command["selector"], "selector")
-    if "expect" in command:
-        check_selector(command["expect"], "expect")
+    command = {**{key: value for key, value in arguments.items() if key not in ("observe", "mode")}, "op": op}
+    point, selector = {"x", "y"} & set(command), set(SELECTOR_FIELDS) & set(command)
+    if point and (selector or len(point) == 1):
+        reject("invalid_argument", "Give either selector fields or both x and y.")
+    targets = [(command.get(name), name) for name in ("selector", "expect") if name in command]
+    for target, name in targets + ([(command, "target")] if op in ("tap", "long_press") and not point else []):
+        if not set(SELECTOR_FILTERS) & set(target):
+            reject("invalid_argument", name + " needs label, label_contains, element_id or type.")
     return command
 
 
@@ -162,46 +150,33 @@ class DirectController:
         self.installed, self.installed_for = set(), None
 
     def call(self, name, arguments):
-        self.device.deadline = time.monotonic() + CALL_LIMIT
+        direct_device.run.until = time.monotonic() + CALL_LIMIT
         if name == "wua_setup":
-            return self.setup(arguments)
+            return self.setup(**arguments)
+        if name == "wua_apps":
+            return self.apps(arguments.get("query", "").lower())
         if name == "wua_ready":
             status = self.device.start()
             ready = status["state"] == "ready"
             return {"ready": ready, **status, **({"observation": self.act({"op": "observe"}, "both")} if ready else {})}
-        if name == "wua_apps":
-            return self.apps(arguments)
-        observe = arguments.get("mode" if name == "wua_observe" else "observe", "both")
-        if name == "wua_batch":
-            prepared = []
-            for index, item in enumerate(arguments["steps"]):
-                step_op = item["op"]
-                step_args = item.get("args", {})
-                mcp.validate(step_args, STEP_SCHEMAS[step_op], "arguments.steps[%d].args" % index)
-                prepared.append(prepare_action(step_op, step_args))
-            return self.act({"op": "batch", "steps": prepared}, observe, timeout=CALL_LIMIT)
         command = prepare_action(name[4:], arguments)
-        return self.act(command, observe, timeout=50 if command["op"] == "scroll_find" else 40)
+        for index, step in enumerate(command.get("steps", ())):
+            mcp.validate(step.get("args", {}), STEP_SCHEMAS[step["op"]], "arguments.steps[%d].args" % index)
+            command["steps"][index] = prepare_action(step["op"], step.get("args", {}))
+        return self.act(command, arguments.get("mode") or arguments.get("observe") or "both")
 
-    def apps(self, arguments):
-        all_apps = [item for item in self.device.channel().apps() if has_interface(item["bundle_id"])]
-        query = arguments.get("query")
-        if not query:
-            return {"apps": all_apps}
-        needle = query.lower()
-        matched = [item for item in all_apps if needle in item["name"].lower() or needle in item["bundle_id"].lower()]
-        return {"apps": matched} if matched else {"apps": [], "all": all_apps}
+    def apps(self, query):
+        everything = [item for item in self.device.apps() if has_interface(item["bundle_id"])]
+        matched = [item for item in everything if query in item["name"].lower() or query in item["bundle_id"].lower()]
+        return {"apps": matched, **({} if matched else {"all": everything})}
 
-    def setup(self, arguments):
-        action = arguments["action"]
+    def setup(self, action, udid=None, **choices):
         if action == "devices":
             watches = list_watches()
             return {"watches": watches, **({"teams": list_teams()} if any(not watch["simulator"] for watch in watches) else {})}
         if action == "configure":
-            if "udid" not in arguments:
-                reject("invalid_argument", "configure needs udid.")
-            return self.device.configure(arguments["udid"], arguments.get("team_id"), arguments.get("bundle_prefix"), arguments.get("allow_provisioning", False))
-        return {"start": self.device.start, "stop": self.device.stop, "status": self.device.status}[action]()
+            return self.device.configure(udid or reject("invalid_argument", "configure needs udid."), **choices)
+        return getattr(self.device, action)()
 
     def check_installed(self, command):
         """Activating an app that is not installed hangs the runner for good, so it must never be delivered."""
@@ -211,25 +186,25 @@ class DirectController:
         fresh = (self.device._read("session.json").get("id"), time.monotonic() // APPS_AGE)
         if wanted - self.installed or (wanted and self.installed_for != fresh):
             self.installed_for = fresh
-            self.installed = {item["bundle_id"] for item in self.device.channel().apps()}
+            self.installed = {item["bundle_id"] for item in self.device.apps()}
         for missing in sorted(wanted - self.installed):
             reject("app_not_installed", missing + " is not installed on this watch. Find the right bundle_id with wua_apps.",
                    similar=difflib.get_close_matches(missing, sorted(self.installed)))
+        if wanted and self.device.locked()[0]:
+            reject("watch_locked", direct_device.LOCKED)
 
-    def act(self, command, observe, timeout=40):
+    def act(self, command, observe):
         with self.device.lock():
             self.check_installed(command)
-            result = self.device.send({**command, "observe": observe, "settle": 0 if command["op"] in ("observe", "scroll_find", "batch") else 0.4}, timeout=timeout)
-        png = result.pop("png", None)
-        if png:
-            result["image"] = self.save(base64.b64decode(png))
+            result = self.device.send({**command, "observe": observe})
+            if "png" in result:
+                result["image"] = self.save(base64.b64decode(result.pop("png")))
         error = result.pop("error", None)
-        if error:
-            if command["op"] == "batch":
-                return {**result, "error": {**error, "uncertain": False}}
-            # A runner error is certain knowledge; keep the resulting screen so the next step can be planned.
-            return {"error": {**error, "uncertain": False, "observation": result}}
-        return result
+        if not error:
+            return result
+        # A runner error is certain knowledge; keep the resulting screen so the next step can be planned.
+        error = {**error, "uncertain": False}
+        return {**result, "error": error} if command["op"] == "batch" else {"error": {**error, "observation": result}}
 
     def save(self, data):
         directory = self.device.images
@@ -241,7 +216,7 @@ class DirectController:
             for old in sorted(directory.glob("*.png"), key=lambda item: item.stat().st_mtime)[:-100]:
                 old.unlink()
         width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
-        screen = self.device._read("session.json")["screen"]
+        screen = self.device.ready(self.device._read("session.json"))["screen"]
         return {"path": str(path), "mimeType": "image/png", "width": width, "height": height,
                 "pixel_to_point": [round(screen["width"] / width, 4), round(screen["height"] / height, 4)]}
 

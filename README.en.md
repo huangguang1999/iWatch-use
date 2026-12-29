@@ -76,13 +76,13 @@ Every action returns the new screen, so the agent checks the result before its n
 Claude Code / Codex ──MCP──▶ Python server on the Mac ──Wi-Fi──▶ runner on the watch (XCUITest)
 ```
 
-The runner uses XCUITest, Apple's own UI testing framework, so it reads the names and positions of controls rather than only pixels. watchOS does not let apps listen on a network port on real hardware ([TN3135](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos)), so commands and results travel as small files through Xcode's `devicectl`.
+The runner uses XCUITest, Apple's own UI testing framework, so it reads the names and positions of controls rather than only pixels. watchOS does not let apps listen on a network port on real hardware ([TN3135](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos)), so commands travel to the watch as small files through Xcode's `devicectl`, and results come back at once through Xcode's test log.
 
 There is no third-party server and no telemetry. Screenshots and settings stay in `~/.local/share/iwatch-use/`. Your AI agent does see the watch screenshots, so apply its privacy policy when deciding what to show it.
 
 ## Limits
 
-- **Slower than a finger.** On hardware a tap takes about 2–5 s, turning the crown about 8 s, typing a phrase about 12 s. Batching known steps with `wua_batch` helps. Poor Wi-Fi or a lowered wrist makes everything much slower.
+- **Slower than a finger.** On hardware a tap takes about 3–6 s, turning the crown about 5 s, typing a few characters about 8 s. Batching known steps with `wua_batch` helps. Poor Wi-Fi or a lowered wrist makes everything much slower. If the connection stalls for 20–30 s, the runner ends and the agent has to start it again, which takes about 20 s.
 - **The watch must be unlocked.** Off the wrist it locks itself; you can still look, but not open apps.
 - **The watch face exposes no controls**, only a screenshot with coordinates.
 - **Open apps with `wua_open_app`.** Controls are not readable in an app opened from the app list.
@@ -115,9 +115,11 @@ Verified on one real watch so far: Apple Watch Ultra 2, watchOS 27.2.1, Xcode 27
 ## Contributing
 
 ```sh
-python3 -m unittest discover -s tests
-python3 scripts/check.py
-python3 scripts/e2e_direct.py  # full check on the configured watch or simulator
+pip install hypothesis z3-solver
+python3 -m unittest             # check every rule with random input
+python3 tests/bugs.py           # put every fixed bug back and expect it to be found
+python3 tests/proofs/prove.py   # prove the rules for swipes, touches, order and time limits
+python3 tests/e2e.py            # operate the test app at random on the configured watch or simulator
 ```
 
 Read [AGENTS.md](AGENTS.md) before changing code. An early prototype that went through Apple Watch Mirroring on the iPhone was never verified on a real watch; it is kept on the [`mirroring-prototype`](https://github.com/huangguang1999/iWatch-use/tree/mirroring-prototype) branch.
