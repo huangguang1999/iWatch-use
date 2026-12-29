@@ -82,7 +82,7 @@ There is no third-party server and no telemetry. Screenshots and settings stay i
 
 ## Limits
 
-- **Slower than a finger.** On hardware a tap takes about 2–4 s, turning the crown about 8 s, typing a phrase about 12 s. Batching known steps with `wua_batch` helps. Poor Wi-Fi or a lowered wrist makes everything much slower.
+- **Slower than a finger.** On hardware a tap takes about 2–5 s, turning the crown about 8 s, typing a phrase about 12 s. Batching known steps with `wua_batch` helps. Poor Wi-Fi or a lowered wrist makes everything much slower.
 - **The watch must be unlocked.** Off the wrist it locks itself; you can still look, but not open apps.
 - **The watch face exposes no controls**, only a screenshot with coordinates.
 - **Open apps with `wua_open_app`.** Controls are not readable in an app opened from the app list.
