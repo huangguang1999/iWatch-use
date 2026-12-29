@@ -31,7 +31,7 @@ Set `allow_provisioning` only after the user agrees that Xcode may register the 
 
 - `uncertain: true`: the action may have happened. Observe first, never replay.
 - `watch_locked`: ask the user to wear and unlock the watch.
-- `system_prompt: true`: watchOS is asking or telling something, such as location access, an account sign-in or a finished timer. It covers every app until answered, and the nodes are the prompt's own. Tell the user what it says, tap the answer they choose (use `wua_scroll_find` if it is off screen), then continue. `wua_open_app` is refused meanwhile, and pressing the crown can dismiss the prompt, so do neither instead of asking.
+- `system_prompt: true`: watchOS is asking or telling something, such as location access, an account sign-in, a finished timer or an incoming call. It covers every app until answered, and the nodes are the prompt's own. Tell the user what it says, tap the answer they choose (use `wua_scroll_find` if it is off screen), then continue. `wua_open_app` is refused meanwhile, and pressing the crown can dismiss the prompt, so do neither instead of asking.
 - `waited_for_notification: true`: a notification banner covered the top of the screen; the watch waited until it left. Nothing to do.
 - `foreground_changed`: another app or a system prompt took the screen and nothing was sent. Look at the screenshot and ask the user before dismissing anything; `wua_open_app` returns to the previous app.
 - An orange microphone at the top of the screenshot means the watch is recording. Leave the recording app alone unless the user asks, and tell them if the microphone disappears.
